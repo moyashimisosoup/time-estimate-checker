@@ -1,2 +1,17 @@
-# time-estimate-checker
-作業時間の見積もりと実績を簡単に記録し、時間感覚の傾向を分析・補正するWeb・Windows向けタイマー。
+# 時間の見積もりの甘さチェッカー
+
+自分の「30分」は、本当に30分？
+
+作業時間の見積もりと実績を簡単に記録し、時間感覚の傾向を分析・補正するWeb・Windows向けタイマー。**操作は軽く、分析は深く。** 日常は小さなタイマー、振り返りは本格的な分析画面。
+
+## 現状
+2026-12-09: M0 調査・設計。App Factory Issue #35 から公開Repoを生成。アプリ、配布物、同期サービス、Pagesは未実装・未公開。名称は採用案（商標未調査）。ライセンスは別途決定する。
+
+## 設計文書
+- [基本設計](docs/DESIGN.md) / [UI](docs/UI_DESIGN.md)
+- [先行事例](docs/PRIOR_ART_RESEARCH.md) / [心理学](docs/PSYCHOLOGY_RESEARCH.md)
+- [データ仕様](docs/DATA_MODEL.md) / [分析・予測](docs/ANALYTICS.md)
+- [プライバシー](docs/PRIVACY.md) / [Windows配布](docs/WINDOWS_DISTRIBUTION.md)
+- [ロードマップ](docs/ROADMAP.md) / [開発規則](AGENTS.md)
+
+診断・治療や生産性の競争を目的としない。記録を責めず、利用者がデータを所有する。
