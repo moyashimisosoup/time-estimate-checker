@@ -13,3 +13,6 @@ test('invalid transition and clock regression',()=>{assert.throws(()=>c.transiti
 test('serialization and timestamp restore',()=>{const r=JSON.parse(JSON.stringify(c.transition(start(),'pause',2000)));assert.equal(c.elapsed(r,12000).active,1000);assert.equal(c.elapsed(r,12000).wall,11000);});
 test('stats and CSV injection',()=>{const r=c.transition(c.start('id','=1+1',60000,1000,'Asia/Tokyo',-540),'complete',31000);assert.equal(c.stats([r]).onTime,1);assert.equal(c.stats([r]).mae,30000);assert.ok(c.csv([r]).includes("\"'=1+1\""));});
 test('browser script syntax',()=>{const scripts=[...html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g)];for(const s of scripts){assert.doesNotThrow(()=>new (Function)(s[1]));}});
+
+test('minimal setup uses one start and collapsed estimate bubble',()=>{const setup=html.slice(html.indexOf('<section id="setup"'),html.indexOf('<section id="running"'));assert.match(setup, /id="estimateBubble" hidden/);assert.match(setup, /id="customEditor" hidden/);assert.match(setup, /id="deadlineEditor" hidden/);assert.equal((setup.match(/type="submit"/g)||[]).length,1);assert.ok(!setup.includes('id="noEstimate"'));});
+test('keeps existing storage key and optional estimate',()=>{assert.ok(html.includes('key="time-estimate-checker.v1"'));assert.ok(html.includes('selection===null?null'));});
