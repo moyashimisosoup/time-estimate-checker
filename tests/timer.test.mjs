@@ -53,3 +53,28 @@ test('duration band backtest uses same past-only targets and reports fallback',(
 test('actionable hints use observed denominators and require minimum samples',()=>{const rs=Array.from({length:6},(_,i)=>c.transition(c.start('hint'+i,'same',60000,i*200000,'Asia/Tokyo',-540),'complete',i*200000+120000));const a=c.improvementHints(rs);assert.equal(a.n,6);assert.equal(a.hints[0].kind,'longer');assert.equal(a.hints[0].ratio,2);assert.equal(c.improvementHints(rs.slice(0,4)).hints.length,0);const short=rs.map(r=>({...r,wall:30000,active:30000}));assert.equal(c.improvementHints(short).hints[0].kind,'shorter');});
 test('prospective prediction excludes corrected records and future or simultaneous completions',()=>{const rs=Array.from({length:6},(_,i)=>c.transition(c.start('trial'+i,'same',60000,i*200000,'Asia/Tokyo',-540),'complete',i*200000+120000));assert.equal(c.trialPrediction(rs,'same',60000,920000).n,4);assert.equal(c.trialPrediction(rs,'same',60000,920001).p50,120000);const corrected=c.revise(rs[0],{title:'renamed',endAt:rs[0].endAt,analysisExcluded:false},130000);assert.equal(c.trialPrediction([corrected,...rs.slice(1)],'same',60000,920001).p50,null);});
 test('trial evaluation uses frozen predictions, excludes corrections and never links by title alone',()=>{const p={p50:90000,p80:120000,n:5,scope:'all'},t=c.makeTrial('r',60000,1000,p),r=c.transition(c.start('r','same',60000,1000,'Asia/Tokyo',-540),'complete',91000);const b=c.trialSummary([t],[r],null);assert.equal(b.n,1);assert.equal(b.baseMAE,30000);assert.equal(b.modelMAE,0);assert.equal(b.coverage,1);assert.equal(c.trialSummary([t],[{...r,id:'other'}],null).unlinked,1);assert.equal(c.trialSummary([t],[],c.start('r','same',60000,1000,'Asia/Tokyo',-540)).pending,1);assert.equal(c.trialSummary([t],[c.revise(r,{title:'renamed',endAt:r.endAt,analysisExcluded:false},92000)],null).excluded,1);assert.equal(c.trialSummary([t,t],[r],null).invalid,1);assert.equal(c.validTrial({...t,p80Ms:-1}),false);});
+
+test('prediction archive roundtrip, legacy timer import, duplicate and conflict',()=>{
+ const rec=c.transition(start(),'complete',61000), t=c.makeTrial(rec.id,60000,1000,{p50:65000,p80:90000,n:5,scope:'all'});
+ const backup={schema_version:1,active:null,records:[rec],predictionTrials:[t]}, empty={schema_version:1,active:null,records:[]};
+ const before=JSON.stringify(backup), p=c.archivePlan(backup,empty,[]);
+ assert.equal(p.add.length,1);assert.equal(p.trialAdd.length,1);assert.equal(JSON.stringify(backup),before);
+ const again=c.archivePlan(backup,backup,[t]);assert.equal(again.duplicate,1);assert.equal(again.trialDuplicate,1);
+ const changed={...t,p50Ms:70000};assert.equal(c.archivePlan({schema_version:1,trials:[changed]},backup,[t]).trialConflict,1);
+ assert.equal(c.archivePlan({schema_version:1,active:null,records:[rec]},empty,[]).trialAdd.length,0);
+ assert.throws(()=>c.archivePlan({...backup,predictionTrials:[t,t]},empty,[]));
+ assert.throws(()=>c.archivePlan({...backup,predictionTrials:[{...t,p80Ms:-1}]},empty,[]));
+ assert.throws(()=>c.archivePlan({...backup,predictionTrials:[{...t,title:'unexpected'}]},empty,[]));
+ assert.throws(()=>c.archivePlan(backup,{...empty,active:start()},[]));
+ const edited=c.revise(rec,{title:'edited',endAt:rec.endAt,analysisExcluded:false},62000);
+ assert.equal(c.archivePlan(backup,{...empty,records:[edited]},[]).trialConflict,1);
+ assert.equal(c.archivePlan({schema_version:1,trials:[t]},empty,[]).trialAdd.length,1);
+});
+test('AI export uses frozen prediction without record IDs or exact timestamps',()=>{
+ const r=c.transition(c.start('private-id','private title',60000,12345,'Asia/Tokyo',-540),'complete',72345);
+ const t=c.makeTrial(r.id,60000,12345,{p50:75000,p80:90000,n:5,scope:'all'});
+ const p=c.aiPacket([r],false,[t]);assert.equal(p.records[0].prediction.p50_ms,75000);assert.equal(p.prediction_evaluation.n,1);
+ assert.ok(!JSON.stringify(p).includes('private-id'));assert.ok(!JSON.stringify(p).includes('private title'));assert.ok(!JSON.stringify(p).includes('12345'));
+ assert.equal(c.aiPacket([{...r,analysisExcluded:true}],false,[t]).records[0].prediction,null);
+ assert.equal(c.aiPacket([],false,[t],c.start(r.id,'',60000,12345,'Asia/Tokyo',-540)).prediction_evaluation.pending,1);
+});
