@@ -28,3 +28,5 @@ test('v0.4 retains resting setup and non-overlapping popover, analysis is separa
 
 test('v0.4.1 period disclosure keeps four choices and removes native select',()=>{assert.match(html,/id="periodOptions"[^>]*hidden/);assert.equal((html.match(/data-period="(?:all|7|30|90)"/g)||[]).length,4);assert.doesNotMatch(html,/<select id="period"/);assert.match(html,/Number\(selectedPeriod\)/);assert.match(html,/closePeriod\(true\)/);});
 test('v0.4.1 uses neutral preset controls with visible focus and retains reduced motion',()=>{assert.match(html,/\.bubble \.presets button\{background:var\(--card\)/);assert.match(html,/\.bubble \.presets button:focus-visible/);assert.match(html,/prefers-reduced-motion/);});
+
+test('v0.4.2 uses the requested palette and retains neutral preset controls',()=>{for(const hex of ['#131B2B','#2F4A63','#5B91A3','#CFEAE0'])assert.ok(html.includes(hex));assert.match(html,/\.bubble \.presets button,\.bubble \.presets button:hover\{background:var\(--card\)/);assert.match(html,/p\.y>p\.x\?svgNode\("rect"/);});
