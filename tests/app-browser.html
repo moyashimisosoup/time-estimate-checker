@@ -1,0 +1,44 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Timer browser evaluation</title><iframe id="app" style="width:375px;height:780px;border:0"></iframe><script type="module">
+const check=(v,msg)=>{if(!v)throw Error(msg);};
+const key="time-estimate-checker.v1",frame=document.getElementById("app");
+const open=()=>new Promise((resolve,reject)=>{frame.onload=()=>resolve(frame.contentWindow);frame.onerror=reject;frame.src="../index.html?test="+Math.random();});
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+try{
+ localStorage.removeItem(key);
+ let w=await open(),d=w.document,$=id=>d.getElementById(id);
+ check(!$("setup").hidden&&$("historyPanel").hidden,"initial screen");
+ $("title").value="synthetic browser";$("estimateToggle").click();d.querySelector("[data-min='5']").click();$("form").requestSubmit();
+ check(!$("running").hidden,"start");
+ $("pause").click();await delay(50);check($("pause").textContent==="再開","pause");
+ w=await open();d=w.document;
+ check(!$("running").hidden&&$("pause").textContent==="再開","reload paused");
+ $("pause").click();$("finish").click();
+ const state=JSON.parse(localStorage.getItem(key));check(state.records.length===1&&state.active===null&&state.records[0].initialEstimateMs===300000,"complete saved");
+ check(!$("result").hidden&&d.querySelectorAll(".result-line").length===2&&d.querySelector(".result-breakdown"),"result chart");
+ $("again").click();check(!$("setup").hidden,"next");
+ const now=Date.now()-10*86400000;
+ const synthetic=Array.from({length:10},(_,i)=>{const startAt=now+i*3600000,endAt=startAt+120000;return {id:"fixture"+i,title:"synthetic private",initialEstimateMs:60000,estimateBasis:"elapsed",entryMode:"prospective",startAt,plannedEndAt:startAt+60000,zone:"Asia/Tokyo",offset:-540,status:"completed",events:[{type:"start",at:startAt},{type:"complete",at:endAt}],qualityFlags:[],endAt,wall:120000,active:120000,paused:0};});
+ w.localStorage.setItem(key,JSON.stringify({schema_version:1,active:null,records:synthetic}));
+ w=await open();d=w.document;$("historyToggle").click();check(!$("historyPanel").hidden,"analysis");
+ check($("ratio").textContent==="200%","metric");
+ check($("calibrationCompare").querySelectorAll(".metric").length===2,"calibration comparison");
+ check($("errorDistribution").textContent.includes("150%超")&&$("errorDistribution").textContent.includes("10件"),"distribution");
+ check($("backtestOutput").querySelectorAll(".backtest-rows .analysis-row").length===4,"model comparison");
+ $("aiExportToggle").click();check(!$("aiExportPanel").hidden&&!$("aiIncludeNames").checked,"AI defaults");
+ let exported;w.HTMLAnchorElement.prototype.click=function(){exported=w.fetch(this.href).then(r=>r.text());};
+ $("aiPacket").click();const md=await exported;check(md.includes("作業001")&&!md.includes("synthetic private")&&md.includes("elapsed_ms"),"AI export");
+ $("restoreToggle").click();const data=new w.DataTransfer();const newRecord={...synthetic[0],id:"new-fixture"};
+ data.items.add(new w.File([JSON.stringify({schema_version:1,active:null,records:[synthetic[0],newRecord]})],"fixture.json",{type:"application/json"}));
+ $("restoreFile").files=data.files;$("restoreFile").dispatchEvent(new w.Event("change"));
+ for(let i=0;i<30&&$("restoreApply").disabled;i++)await delay(50);
+ check(!$("restoreApply").disabled&&$("restoreStatus").textContent.includes("追加 1件"),"restore preview");
+ $("restoreApply").click();check(JSON.parse(localStorage.getItem(key)).records.length===11,"restore commit: "+$("restoreStatus").textContent+" / "+$("message").textContent);
+ check(d.documentElement.scrollWidth<=frame.clientWidth+2,"mobile horizontal overflow");
+ frame.style.width="1050px";await delay(100);check(d.documentElement.scrollWidth<=frame.clientWidth+2,"desktop horizontal overflow");
+ $("closeHistory").click();check($("historyPanel").hidden,"back");
+ const retained=w.localStorage.getItem(key);w.dispatchEvent(new w.StorageEvent("storage",{key,newValue:"stale-notification"}));$("title").value="after stale event";$("form").requestSubmit();check(JSON.parse(w.localStorage.getItem(key)).active?.title==="after stale event","stale event does not block save");
+ const current=JSON.parse(w.localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...current,records:[...current.records,{...synthetic[0],id:"external"}]}));await delay(100);$("finish").click();check(JSON.parse(localStorage.getItem(key)).active!==null&&JSON.parse(localStorage.getItem(key)).records.length===12,"cross-context write blocked");
+ localStorage.removeItem(key);
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:String(e.stack||e)});}
+</script></html>
