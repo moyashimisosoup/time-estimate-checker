@@ -17,6 +17,10 @@ try{
  d.getElementById("periodToggle").click();d.querySelector('[data-period="7"]').click();
  assert(!d.getElementById("pauseOverview").textContent.includes("中断あり 12件"),"filter applied");
  assert(w.localStorage.getItem("time-estimate-checker.v1")===raw,"analysis did not mutate records");
+ assert(d.getElementById("improvementHints").textContent.includes("件"),"hints visible");
+ d.getElementById("predictTitle").value="same";d.getElementById("predictMinutes").value="1";d.getElementById("predictMinutes").dispatchEvent(new Event("input"));assert(!d.getElementById("trialStart").disabled,"trial available");
+ d.getElementById("trialStart").click();let saved=JSON.parse(w.localStorage.getItem("time-estimate-checker.v1"));assert(saved.active.initialEstimateMs===60000,"original estimate retained");const id=saved.active.id,k="time-estimate-checker.prediction-trial.v1."+id,t=w.localStorage.getItem(k);assert(JSON.parse(t).recordId===id,"prediction saved before completion");
+ await load();w=frame.contentWindow;d=w.document;assert(!d.getElementById("running").hidden,"trial timer restored");d.getElementById("finish").click();d.getElementById("historyToggle").click();assert(d.getElementById("trialSummary").textContent.includes("評価 1件"),"trial evaluated");assert(w.localStorage.getItem(k)===t,"frozen prediction");assert(JSON.parse(w.localStorage.getItem("time-estimate-checker.v1")).records.length===13,"one new timer record");
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>

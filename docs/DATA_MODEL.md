@@ -22,3 +22,6 @@ event_id, task_id, device_id（ランダム識別子）、event_type, occurred_a
 
 ## v0.5 ローカル取り込み
 既存v1 JSON出力の完了記録を追加する。10MB/10000件まで、稼働中のタイマーを含むファイルは拒否。既存IDの同一・競合を区別し、いずれも上書きしない。時刻・時間・イベント状態遷移・訂正履歴の整合性を検査し、確認ボタン後に既存保存処理で追加。同期・完全復元ではない。AI資料は別の分析用抽出で取り込み非対応。
+
+## v0.6.2 予測評価sidecar（ローカルのみ）
+`time-estimate-checker.prediction-trial.v1.<recordId>` に schema_version, recordId, model, at, estimateMs, p50Ms, p80Ms, n, scope を保存。作業名は複製しない。元のv1記録形式を変更せず、ID・開始時刻・元見積もりで結合。個別の予測JSON出力のみ、通常JSON/同期/AI資料/再取込対象外。二キー書込が原子的ではないため、孤立したsidecarを未対応と明示し、既存データへの上書きはしない。端末の保存領域を消すと失われる。
