@@ -1,0 +1,15 @@
+{
+  "source_commit": "a3c305f207b3dd64a675352b46f4275344d65b3a",
+  "license_commit": "3f03293681cd914422b4d05681436696d79bd8bf",
+  "license_blob": "a4f21cf81f0fe1017abd580c0f0cbca0cbd11520",
+  "files": {
+    "scripts/windows_dist.py": "abfb097fda4c6d99f031cb52712559dd3afd6eaa",
+    "scripts/build_windows_package.py": "32667774ecdb8c87f82feca1c1d17329db48250e",
+    "scripts/render_windows_installer.py": "745ac06ac5cb5fcdb2c75f8390da7ed90b9e5222",
+    "scripts/render_windows_launcher.py": "097c40e39ba7fd5b07a86b50ad7edc895a6f7124",
+    "scripts/windows_update_core.py": "fa95325c78c58568d17d48856c5a83b35f6f810d",
+    "scripts/windows_update_worker.py": "1623e0f2f51a777c0a8877245c5ca490d535752d",
+    "templates/windows-distribution/fixture.iss.tpl": "12d82df8318b761e796033fe8b8ffcc8dd61aa28",
+    "templates/windows-distribution/stable-launcher.cs.tpl": "4d55841cb0ae3929669a397be95f923ecf1b8e9c"
+  }
+}

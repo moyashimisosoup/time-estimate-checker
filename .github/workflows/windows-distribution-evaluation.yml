@@ -1,0 +1,78 @@
+name: Windows distribution lifecycle evaluation
+on:
+  pull_request:
+    paths: ['distribution/**','tests/distribution_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
+  push:
+    branches: [main]
+    paths: ['distribution/**','tests/distribution_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/time-estimate-checker
+          ref: 181b8b6232fe39e78397b9c46f71a4557f560b2f
+          path: previous-evaluation-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: a3c305f207b3dd64a675352b46f4275344d65b3a
+          path: af-reviewed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 3f03293681cd914422b4d05681436696d79bd8bf
+          path: af-license-record
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source pins and MIT scope
+        shell: pwsh
+        run: python tests/distribution_evaluation.py audit
+      - name: Build two actual app revisions (evaluation only)
+        shell: pwsh
+        run: |
+          if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
+          dotnet publish previous-evaluation-source/desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -p:Version=0.5.1 -o "$env:RUNNER_TEMP\tec-dist-a"
+          if ($LASTEXITCODE -ne 0) { throw "A build failed" }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.5.2 -o "$env:RUNNER_TEMP\tec-dist-b"
+          if ($LASTEXITCODE -ne 0) { throw "B build failed" }
+      - name: Build evaluation worker
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: pyinstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw "Worker dependency install failed" }
+          $out=Join-Path $env:RUNNER_TEMP 'tec-dist-worker'
+          python -m PyInstaller --noconfirm --clean --onefile --console --name af-update-worker --distpath "$out/dist" --workpath "$out/build" --specpath "$out" af-reviewed-source/scripts/windows_update_worker.py
+          if ($LASTEXITCODE -ne 0) { throw "Worker build failed" }
+          "TEC_FROZEN_WORKER=$out/dist/af-update-worker.exe" >> $env:GITHUB_ENV
+      - name: Exercise actual app package, Setup, update and rollback in isolated hosted runner
+        shell: pwsh
+        run: python tests/distribution_evaluation.py lifecycle
+      - name: Retain evidence only (no installer publication)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tec-distribution-evaluation-evidence
+          path: ${{ runner.temp }}/tec-distribution-evidence.json
+          if-no-files-found: error
+          retention-days: 14
