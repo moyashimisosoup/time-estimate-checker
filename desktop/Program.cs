@@ -55,16 +55,24 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(root);
-            using var form = new TimerWindow(root, mode);
-            Application.Run(form);
-            if (mode == "--af-update-smoke" && form.ExitCode == 0)
+            int result;
+            using (var form = new TimerWindow(root, mode))
+            {
+                Application.Run(form);
+                result = form.ExitCode;
+            }
+            // WebView2's child processes can retain file handles briefly after disposal.
+            // The AF worker owns the enclosing temp root; do not report success until
+            // our isolated profile has actually been removed.
+            if (smoke && !restart && !RemoveSmokeProfile(root)) return 1;
+            if (mode == "--af-update-smoke" && result == 0)
             {
                 using var output = Console.OpenStandardOutput();
                 var bytes = Encoding.ASCII.GetBytes("AF-WINDOWS-SMOKE-OK\n");
                 output.Write(bytes);
                 output.Flush();
             }
-            return form.ExitCode;
+            return result;
         }
         catch (Exception e)
         {
@@ -76,6 +84,22 @@ internal static class Program
             // Only the isolated, randomly named smoke profile is eligible for cleanup.
             if (smoke && !restart) { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
+    }
+    private static bool RemoveSmokeProfile(string root)
+    {
+        var timeout = Stopwatch.StartNew();
+        do
+        {
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                return !Directory.Exists(root);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Thread.Sleep(150);
+        } while (timeout.Elapsed < TimeSpan.FromSeconds(7));
+        return !Directory.Exists(root);
     }
 }
 
