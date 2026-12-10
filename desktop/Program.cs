@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Diagnostics;
+using System.Text;
 using System.Security.Principal;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
@@ -12,12 +14,38 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        bool smoke = args.SequenceEqual(new[] { "--smoke-test" });
-        if (args.Length != 0 && !smoke) return 2;
+        string mode = args.Length == 0 ? "" : args[0];
+        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish";
+        bool restart = mode is "--smoke-restart-start" or "--smoke-restart-finish";
+        if (args.Length != (restart ? 2 : smoke ? 1 : 0)) return 2;
+        if (mode == "--af-update-smoke" && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AF_WINDOWS_SMOKE_DATA_ROOT"))) return 2;
         string sid = WindowsIdentity.GetCurrent().User?.Value ?? "unknown";
-        string root = smoke
-            ? Path.Combine(Path.GetTempPath(), "TimeEstimateChecker-smoke-" + Guid.NewGuid().ToString("N"))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimeEstimateChecker", "data");
+        string root;
+        if (restart)
+        {
+            root = Path.GetFullPath(args[1]);
+            var parent = Path.GetDirectoryName(root);
+            var leaf = Path.GetFileName(root);
+            if (!string.Equals(parent?.TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                || !leaf.StartsWith("TimeEstimateChecker-restart-", StringComparison.Ordinal)
+                || !Guid.TryParseExact(leaf["TimeEstimateChecker-restart-".Length..], "N", out _)
+                || !Directory.Exists(root)
+                || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return 2;
+        }
+        else
+        {
+            // AF worker supplies an isolated temp directory for both TEMP and data root.
+            // Never use an arbitrary environment path or the production profile for smoke.
+            if (mode == "--af-update-smoke")
+            {
+                string expected = Path.GetFullPath(Environment.GetEnvironmentVariable("AF_WINDOWS_SMOKE_DATA_ROOT")!).TrimEnd(Path.DirectorySeparatorChar);
+                if (!string.Equals(expected, Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || !Path.GetFileName(expected).StartsWith("af-smoke-", StringComparison.Ordinal)
+                    || !Directory.Exists(expected) || (File.GetAttributes(expected) & FileAttributes.ReparsePoint) != 0) return 2;
+            }
+            root = smoke ? Path.Combine(Path.GetTempPath(), "TimeEstimateChecker-smoke-" + Guid.NewGuid().ToString("N"))
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimeEstimateChecker", "data");
+        }
         using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : ""), out bool first);
         if (!first)
         {
@@ -27,9 +55,24 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(root);
-            using var form = new TimerWindow(root, smoke);
-            Application.Run(form);
-            return form.ExitCode;
+            int result;
+            using (var form = new TimerWindow(root, mode))
+            {
+                Application.Run(form);
+                result = form.ExitCode;
+            }
+            // WebView2's child processes can retain file handles briefly after disposal.
+            // The AF worker owns the enclosing temp root; do not report success until
+            // our isolated profile has actually been removed.
+            if (smoke && !restart && !RemoveSmokeProfile(root)) return 1;
+            if (mode == "--af-update-smoke" && result == 0)
+            {
+                using var output = Console.OpenStandardOutput();
+                var bytes = Encoding.ASCII.GetBytes("AF-WINDOWS-SMOKE-OK\n");
+                output.Write(bytes);
+                output.Flush();
+            }
+            return result;
         }
         catch (Exception e)
         {
@@ -39,8 +82,24 @@ internal static class Program
         finally
         {
             // Only the isolated, randomly named smoke profile is eligible for cleanup.
-            if (smoke) { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            if (smoke && !restart) { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
+    }
+    private static bool RemoveSmokeProfile(string root)
+    {
+        var timeout = Stopwatch.StartNew();
+        do
+        {
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                return !Directory.Exists(root);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Thread.Sleep(150);
+        } while (timeout.Elapsed < TimeSpan.FromSeconds(7));
+        return !Directory.Exists(root);
     }
 }
 
@@ -51,15 +110,18 @@ internal sealed class TimerWindow : Form
     private readonly WebView2 view = new() { Dock = DockStyle.Fill };
     private readonly string dataRoot;
     private readonly bool smoke;
+    private readonly string mode;
+    private readonly System.Windows.Forms.Timer smokeDeadline = new() { Interval = 20000 };
     private Rectangle normalBounds;
     private bool mini;
     private bool ready;
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, bool isSmoke)
+    public TimerWindow(string root, string smokeMode)
     {
         dataRoot = root;
-        smoke = isSmoke;
+        mode = smokeMode;
+        smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         Text = "時間の見積もりの甘さチェッカー";
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -67,7 +129,12 @@ internal sealed class TimerWindow : Form
         ClientSize = new Size(420, 620);
         MinimumSize = new Size(310, 260);
         Controls.Add(view);
-        Shown += async (_, _) => await InitializeAsync();
+        Shown += async (_, _) =>
+        {
+            if (smoke) { smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
+            await InitializeAsync();
+        };
+        FormClosed += (_, _) => smokeDeadline.Dispose();
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
@@ -149,7 +216,12 @@ internal sealed class TimerWindow : Form
                 if (ready) return;
                 if (!e.IsSuccess) { Fail("内蔵画面を読み込めませんでした。"); return; }
                 ready = true;
-                if (smoke) await SmokeAsync(core);
+                if (smoke)
+                {
+                    if (mode == "--smoke-restart-start") await RestartStartAsync(core);
+                    else if (mode == "--smoke-restart-finish") await RestartFinishAsync(core);
+                    else await SmokeAsync(core);
+                }
             };
             core.Navigate(Page);
         }
@@ -161,6 +233,56 @@ internal sealed class TimerWindow : Form
         ExitCode = 1;
         if (!smoke) MessageBox.Show("起動・動作確認に失敗しました。\n" + reason, "時間チェッカー");
         Close();
+    }
+
+    private async Task RestartStartAsync(CoreWebView2 core)
+    {
+        try
+        {
+            var check = await core.ExecuteScriptAsync("""
+                (() => {
+                    if (localStorage.getItem("time-estimate-checker.v1")) return false;
+                    document.getElementById("title").value="synthetic restart";
+                    document.querySelector("[data-min='5']").click();
+                    document.getElementById("form").requestSubmit();
+                    document.getElementById("pause").click();
+                    const s=JSON.parse(localStorage.getItem("time-estimate-checker.v1"));
+                    return s.active.title==="synthetic restart" && s.active.status==="paused" && s.active.events.length===2;
+                })()
+                """);
+            if (check != "true") throw new InvalidOperationException("restart fixture start");
+            // Give Chromium a normal opportunity to flush its localStorage database.
+            await Task.Delay(1200);
+            ExitCode = 0;
+            Close();
+        }
+        catch (Exception e) { Fail(e.Message); }
+    }
+
+    private async Task RestartFinishAsync(CoreWebView2 core)
+    {
+        try
+        {
+            var check = await core.ExecuteScriptAsync("""
+                (() => {
+                    const s=JSON.parse(localStorage.getItem("time-estimate-checker.v1"));
+                    if (!s?.active || s.active.title!=="synthetic restart" || s.active.status!=="paused" ||
+                        s.active.initialEstimateMs!==300000 || s.active.events.length!==2 ||
+                        document.getElementById("running").hidden || document.getElementById("pause").textContent!=="再開") return false;
+                    document.getElementById("pause").click();
+                    document.getElementById("finish").click();
+                    const done=JSON.parse(localStorage.getItem("time-estimate-checker.v1"));
+                    const r=done.records[0];
+                    return done.active===null && done.records.length===1 && r.title==="synthetic restart" &&
+                        r.initialEstimateMs===300000 && r.events.map(e=>e.type).join(",")==="start,pause,resume,complete" &&
+                        r.paused>0 && r.wall===r.active+r.paused;
+                })()
+                """);
+            if (check != "true") throw new InvalidOperationException("restart restore/finish");
+            ExitCode = 0;
+            Close();
+        }
+        catch (Exception e) { Fail(e.Message); }
     }
 
     private async Task SmokeAsync(CoreWebView2 core)
