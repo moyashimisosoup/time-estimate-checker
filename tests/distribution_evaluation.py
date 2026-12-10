@@ -87,7 +87,8 @@ def lifecycle():
             # file type allowlist; package builder also rejects private paths.
             names = sorted(x.relative_to(src).as_posix() for x in src.rglob("*") if x.is_file())
             allowed = {".exe",".dll",".json",".pdb",".html"}
-            assert all(Path(n).suffix.lower() in allowed for n in names), [n for n in names if Path(n).suffix.lower() not in allowed]
+            sdk_docs = {"Microsoft.Web.WebView2.Core.xml","Microsoft.Web.WebView2.WinForms.xml","Microsoft.Web.WebView2.Wpf.xml"}
+            assert all(Path(n).suffix.lower() in allowed or n in sdk_docs for n in names), [n for n in names if Path(n).suffix.lower() not in allowed and n not in sdk_docs]
             assert not any(Path(n).name.lower() in {"settings.json","secrets.json","token.json","credentials.json"} for n in names)
             # No actual profiles, credentials or user documents are packaged.
             profile = dict(p, version=version)
