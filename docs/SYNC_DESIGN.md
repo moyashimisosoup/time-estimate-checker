@@ -24,3 +24,8 @@ AI分析用の仮名化Markdownは同期や復元の正本にはしない。
 
 ## v0.5.1 比較の初期実装
 既存JSON取込時の読み取り専用比較に両側件数、同一ID同一内容、ID競合、片側のみの分類を追加。内容は正規化したJSONの完全一致で比較し、ハッシュ・改訂番号はまだ使わない。追加前に確認、同一と競合は上書きしない。比較自体は不変の合成試験で確認する。認証・通信・削除・自動同期は未実装。現行v1形式維持。
+
+## サービス候補の予備比較（2026-12-11、未採用）
+- Supabase：AuthとPostgres RLSを組み合わせた利用者別権限、版番号による比較更新が設計しやすい。Tokyoリージョン候補あり。公式 https://supabase.com/docs/guides/auth 、https://supabase.com/docs/guides/database/postgres/row-level-security 、https://supabase.com/regions 、https://supabase.com/pricing 。既存ローカル計測を維持し独自の未送信操作キューを作る場合の第一評価候補（選定・契約ではない）。
+- Firebase Cloud Firestore：公式オフライン同期があるが、同じドキュメントへの複数変更は既定でlast-write-wins。現行の非上書き方針を維持するには版管理等の追加設計が必要。公式 https://firebase.google.com/docs/firestore/manage-data/enable-offline 、https://firebase.google.com/docs/firestore/security/rules-conditions 、https://firebase.google.com/pricing 。
+- いずれも無料枠は存在するが、容量/料金/停止条件/認証/データ所在・契約・ログ/バックアップを採用時に再確認。現時点では外部サービスへの登録、通信、認証鍵生成は行わない。

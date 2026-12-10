@@ -13,3 +13,7 @@
 
 ## v0.5.1 検証拡張
 二つの別プロセスで開始・中断・通常終了、再起動・中断復元・再開・完了を検査する合成smoke。CI専用に作成したTemp配下のGUID名プロファイルのみ使用。App Factory adapter仕様（参照HEAD eb191c32539b8fb3c1aed7ee66c3cb65e32464ab）に合わせた --af-update-smoke と隔離環境・30秒以内の正確な標準出力を検証。既存本番データにアクセスしない。共通kit本体は未導入、Setup/署名/更新の承認・実装は別。通常終了での復元試験であり突然の電源断やスリープ試験ではない。
+
+## v0.5.1 検証結果
+[初回PR CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48613617240)：EXE・HTML・最前面・別プロセス再起動復元は成功したが、AFの一時フォルダ削除でWebView2子プロセスのファイルロック（WinError 32）により失敗。正常終了前に評価プロファイル削除を最大7秒再試行し、削除失敗なら成功を返さないよう修正。修正HEAD e62fb008242c43063552ce5835f9807c0b3889cc の[Windows CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48614227982)と[Web CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48614228022)成功、main統合 181b8b6232fe39e78397b9c46f71a4557f560b2f。評価artifact 16436214623、51,900,493 bytes、CI報告digest sha256:4c173dcef4250cce0dde3842b4ff772fe27fb0035e955589438395de40fcdbdb。7日保持・未署名。実機/異常終了/スリープ未検収。前回PR #11統合後Windows CI 48612253783 も成功を確認。
+初回ログにSDK 11.0.100によるnet10ビルドとWindowsBase参照競合の警告あり。SDK選択固定・警告解消・依存物/SBOM確認は配布前の課題。共通kit本体未導入。
