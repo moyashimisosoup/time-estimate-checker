@@ -38,3 +38,8 @@ sync/db/evaluation.sql は使い捨てDB専用。ユーザー単位の行ロッ�
 
 ## M4 gateway・端末永続化評価
 sync/gateway.mjsは信頼済み本人確認adapterのsubject UUIDからscopeを決定し、クライアント指定ownerを拒否。既存v1検証を注入し正規化hashを再計算、パラメータ化SQL adapterを用意。実認証provider・HTTP境界（bodyサイズ、rate limit、CORS、TLS、token検証）・実DB接続設定は未実装。sync/outbox.mjsは独立IndexedDBのsnapshot CAS（版番号比較・トランザクション完了後に成功）で未送信操作と受領状態の原子保存を評価。実ブラウザの別接続競合、閉じて再開、応答消失相当の再送、受領とキュー削除を合成試験。ブラウザデータ消去・電源断耐性は保証しない。v1本番保存と画面は変更せず、実データ送信なし。参照 https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction 。
+
+## HTTP/本人確認・クライアント結合評価
+sync/identity.mjs は設定済み公開JWKS・RS256/ES256、issuer/audience/sub UUID、iat/exp/nbfと上限有効期間を署名検証する。実プロバイダ登録、鍵取得/ローテーション、失効、アカウント連携は未実装。HTTPは明示origin許可、POST JSON、Bearer、本文/ヘッダ上限、エラーの秘匿、認証subjectでscopeを決定。DB障害時は503。sync/client.mjs は明示的な単発同期とIDB CAS契約を利用、受領レコードのv1検証・hash照合、再送、競合保留。テストは合成署名・loopback実HTTP・ReferenceStoreとメモリCAS、既存DB/実IndexedDB試験は別。認証付き外部HTTP、本番UI/永続ID/自動同期、TLS終端、rate limit、運用鍵、同期とv1の原子移行は未完成。実利用記録・鍵・トークンはコミットしない。
+
+追加評価：署名済み合成JWT→HTTP→gateway→使い捨てPostgreSQLの結合CIを追加。psqlの値展開は合成専用試験adapterで、本番DB driverではない。transport単位で認証トークンを固定、アカウント切替時の混在を避ける。実運用時は主体に紐づくoutboxの分離と認証更新が必要。応答受信はバイト上限で停止する。

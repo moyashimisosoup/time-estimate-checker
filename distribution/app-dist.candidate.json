@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kit_version": "0.1.0-prototype",
+  "app_id": "timeestimatechecker",
+  "display_name": "時間の見積もりの甘さチェッカー",
+  "publisher": "moyashimisosoup",
+  "installer_guid": "84c73c2a-cd3b-4fc4-ae64-7fb9a16b152e",
+  "exe": "TimeEstimateChecker.exe",
+  "architecture": "x64",
+  "version": "0.5.1",
+  "channel": "preview",
+  "desktop_default": true,
+  "startup_default": false,
+  "update_adapter": "offline-fixture",
+  "distribution_source": "offline",
+  "signing_policy": "unsigned-preview",
+  "data_schema": 1,
+  "rollback_policy": "backup-required"
+}
