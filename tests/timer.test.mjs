@@ -78,3 +78,10 @@ test('AI export uses frozen prediction without record IDs or exact timestamps',(
  assert.equal(c.aiPacket([{...r,analysisExcluded:true}],false,[t]).records[0].prediction,null);
  assert.equal(c.aiPacket([],false,[t],c.start(r.id,'',60000,12345,'Asia/Tokyo',-540)).prediction_evaluation.pending,1);
 });
+
+test('natural ratio supplements rather than replaces percentage display',()=>{
+ assert.equal(c.naturalRatio(1.5),'1.5倍の時間');assert.equal(c.naturalRatio(.5),'半分の時間');assert.equal(c.naturalRatio(.25),'4分の1の時間');assert.equal(c.naturalRatio(1.234),'約1.23倍の時間');assert.equal(c.naturalRatio(.21),null);assert.equal(c.naturalRatio(1),null);assert.equal(c.naturalRatio(null),null);assert.equal(c.percentText(1.5),'150%');
+});
+test('analysis navigation is separate from the fixed initial controls',()=>{
+ const setup=html.slice(html.indexOf('<section id="setup"'),html.indexOf('<section id="running"'));assert.ok(!setup.includes('analysisNav'));assert.match(html,/id="analysisNav"/);for(const key of ['overview','patterns','forecast','archive'])assert.match(html,new RegExp('id="'+key+'"' ));
+});

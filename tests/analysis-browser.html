@@ -11,6 +11,13 @@ try{
  const raw=JSON.stringify({schema_version:1,active:null,records:rs});w.localStorage.setItem("time-estimate-checker.v1",raw);
  await load();w=frame.contentWindow;d=w.document;d.getElementById("historyToggle").click();
  assert(d.getElementById("accuracyChart").querySelector("svg"),"actual chart");
+ const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===4,"four analysis destinations");
+ for(const key of ["patterns","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
+ assert(!d.querySelector("#patterns details").open,"long breakdown initially collapsed");
+ assert(d.getElementById("archive").contains(d.getElementById("retroToggle")),"retrospective under archive");
+ assert(d.querySelector(".log-times.has-pause").children.length===4,"paused record keeps breakdown");
+ assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"narrow analysis does not overflow");
+
  assert(d.getElementById("calibrationCompare").textContent.includes("100%")&&d.getElementById("matchedTasks").textContent.includes("same"),"comparison");
  assert(d.getElementById("pauseOverview").textContent.includes("中断あり 12件"),"pause count");
  assert(d.getElementById("backtestOutput").textContent.includes("全体の補正"),"model comparison");
