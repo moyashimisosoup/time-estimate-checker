@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Analysis browser test</title>
+<script type="module">
+const assert=(v,m)=>{if(!v)throw Error(m);};
+const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
+const load=()=>new Promise(resolve=>{frame.onload=resolve;frame.src="../index.html";});
+try{
+ await load();let w=frame.contentWindow,d=w.document;
+ d.getElementById("historyToggle").click();assert(!d.getElementById("historyPanel").hidden,"history opens");assert(d.getElementById("accuracyChart").textContent.includes("記録"),"empty chart");
+ const c=w.makeCore(),now=Date.now(),day=86400000,rs=[];
+ for(let i=0;i<12;i++){const t=now-(14-i)*day;let r=c.start("fixture"+i,"same",60000,t,"Asia/Tokyo",-540);r=c.transition(r,"pause",t+10000);r=c.transition(r,"resume",t+20000);r=c.transition(r,"complete",t+(i<6?120000:60000));rs.push(r);}
+ const raw=JSON.stringify({schema_version:1,active:null,records:rs});w.localStorage.setItem("time-estimate-checker.v1",raw);
+ await load();w=frame.contentWindow;d=w.document;d.getElementById("historyToggle").click();
+ assert(d.getElementById("accuracyChart").querySelector("svg"),"actual chart");
+ assert(d.getElementById("calibrationCompare").textContent.includes("100%")&&d.getElementById("matchedTasks").textContent.includes("same"),"comparison");
+ assert(d.getElementById("pauseOverview").textContent.includes("中断あり 12件"),"pause count");
+ assert(d.getElementById("backtestOutput").textContent.includes("全体の補正"),"model comparison");
+ d.getElementById("periodToggle").click();d.querySelector('[data-period="7"]').click();
+ assert(!d.getElementById("pauseOverview").textContent.includes("中断あり 12件"),"filter applied");
+ assert(w.localStorage.getItem("time-estimate-checker.v1")===raw,"analysis did not mutate records");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script>
