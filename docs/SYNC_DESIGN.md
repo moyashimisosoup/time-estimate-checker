@@ -32,3 +32,6 @@ AI分析用の仮名化Markdownは同期や復元の正本にはしない。
 
 ## M4 改訂プロトコルの評価
 本番v1保存を変更しない独立protocol:2。既存完了記録をimportPlanで検証し正規化JSONのSHA-256、端末ID、操作ID、baseRevisionを付ける移行preview。稼働中タイマーを対象外にし元データを保全。仮想サーバーは改訂比較、同内容重複排除、再送の冪等性、操作ID異内容再利用拒否、変更カーソル、同時訂正の排他を評価。ローカルsnapshotは未送信・受領・競合を分離し、明示的な再送またはサーバー値採用を扱う。1記録1未確定操作。合成テストで同時競合・再送・カーソル・scope分離・非破壊移行を確認する。UI、端末IDの実生成/永続化、更新日時、本番v1移行、DB、認証、通信、削除は未実装。scopeは認証済みサーバーadapterが決める前提で認証の証明ではない。実DBではCAS/操作ID一意制約/変更履歴の原子性と保持期限、クライアントではsnapshotの原子保存・応答検証・操作IDの再利用防止が必要。実際のデータは外部送信しない。
+
+## PostgreSQL評価用永続化
+sync/db/evaluation.sql は使い捨てDB専用。ユーザー単位の行ロック内で改訂比較・操作ID receipt・変更カーソルを一つのトランザクションで保存し、同一JSONBの再送と異内容競合を区別。所有者/信頼済みサーバーgateway/一般roleを分離し、一般roleへの関数実行とgatewayの直接テーブル操作を拒否。RLS有効だが所有者のSECURITY DEFINER関数が明示的に所有者で絞る。gatewayへ渡すUUIDは将来の認証済みサーバーが決定するもので、クライアント入力を信頼してはならない。実認証、RLSの利用者ポリシー、本番RPC、完全なv1検証とSHA-256再計算のサーバーadapterは未実装。CIは合成レコードで実DBの2接続競合、rollback、再送、カーソル、権限拒否を検証。Docker postgres:16 は評価用可変タグ。実サービス、実利用データ、公開UIには未接続。PostgreSQL SECURITY DEFINER設計参照 https://www.postgresql.org/docs/16/sql-createfunction.html 。

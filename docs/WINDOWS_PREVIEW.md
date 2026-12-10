@@ -17,3 +17,6 @@
 ## v0.5.1 検証結果
 [初回PR CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48613617240)：EXE・HTML・最前面・別プロセス再起動復元は成功したが、AFの一時フォルダ削除でWebView2子プロセスのファイルロック（WinError 32）により失敗。正常終了前に評価プロファイル削除を最大7秒再試行し、削除失敗なら成功を返さないよう修正。修正HEAD e62fb008242c43063552ce5835f9807c0b3889cc の[Windows CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48614227982)と[Web CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48614228022)成功、main統合 181b8b6232fe39e78397b9c46f71a4557f560b2f。評価artifact 16436214623、51,900,493 bytes、CI報告digest sha256:4c173dcef4250cce0dde3842b4ff772fe27fb0035e955589438395de40fcdbdb。7日保持・未署名。実機/異常終了/スリープ未検収。前回PR #11統合後Windows CI 48612253783 も成功を確認。
 初回ログにSDK 11.0.100によるnet10ビルドとWindowsBase参照競合の警告あり。SDK選択固定・警告解消・依存物/SBOM確認は配布前の課題。共通kit本体未導入。
+
+## SDK監査
+統合後Windows CI 48614654716 のログで .NET 10.0.405 がインストールされても SDK 11.0.100 で実際にビルドされていたことを確認。WindowsBase 4.0/5.0 の MSB3277 警告は WebView2.Wpf 参照由来。global.json に 10.0.405、rollForward:disable、allowPrerelease:false を明記しCIで dotnet --version を検証する。警告を隠さない。SDK固定は再現性の基礎であり依存脆弱性監査・警告解消・正式配布の合格を意味しない。固定版の更新は別PRで検証する。参照 https://learn.microsoft.com/dotnet/core/tools/global-json 。
