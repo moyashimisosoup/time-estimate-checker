@@ -8,10 +8,13 @@ export function transport({baseUrl,token,fetcher=globalThis.fetch,allowLoopback=
   const url=new URL(baseUrl);
   ok(!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==="/"&&(url.protocol==="https:"||allowLoopback&&url.protocol==="http:"&&["127.0.0.1","localhost"].includes(url.hostname)),"unsafe sync URL");
   ok(typeof token==="function","token supplier required");
+  // A transport instance pins one credential. Recreate it after identity changes.
+  let credentialPromise;
   async function send(route,data){
-    const credential=await token();ok(typeof credential==="string"&&credential.length>0&&credential.length<=8192,"missing credential");
+    credentialPromise??=Promise.resolve().then(token);
+    const credential=await credentialPromise;ok(typeof credential==="string"&&credential.length>0&&credential.length<=8192,"missing credential");
     const r=await fetcher(new URL("v2/"+route,url),{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+credential},body:JSON.stringify(data),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
-    ok(r.ok,"sync request failed: "+r.status);const raw=await r.text();ok(raw.length<=10000000,"oversized response");return JSON.parse(raw);
+    ok(r.ok,"sync request failed: "+r.status);const reader=r.body?.getReader();ok(reader,"missing response");const decoder=new TextDecoder("utf-8",{fatal:true});let n=0,raw="";try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>10000000){await reader.cancel();throw Error("oversized response");}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}finally{reader.releaseLock();}
   }
   return {push:op=>send("push",op),pull:(cursor,limit)=>send("pull",{cursor,limit})};
 }

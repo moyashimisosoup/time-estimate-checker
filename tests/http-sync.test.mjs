@@ -75,3 +75,10 @@ test("server failure gives generic retry response; transport rejects insecure no
  assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:"retry_later"});
  assert.throws(()=>transport({baseUrl:"http://example.invalid/",token:async()=>token()}),/unsafe/);
 });
+
+test("transport pins identity for a single instance",async t=>{
+ const url=await server(t);let calls=0;
+ const tr=transport({baseUrl:url,allowLoopback:true,token:async()=>token(calls++===0?A:B)});
+ const op=await makeOperation({deviceId:"a",opId:"one",baseRevision:0,record:rec()},validate);
+ await tr.push(op);assert.equal((await tr.pull(0,10)).changes.length,1);assert.equal(calls,1);
+});

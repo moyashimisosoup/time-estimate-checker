@@ -1,10 +1,10 @@
 name: PostgreSQL sync evaluation
 on:
   pull_request:
-    paths: ['sync/**','tests/sync_db.py','.github/workflows/sync-db.yml']
+    paths: ['sync/**','tests/sync_db.py','tests/http-db-evaluation.mjs','.github/workflows/sync-db.yml']
   push:
     branches: [main]
-    paths: ['sync/**','tests/sync_db.py','.github/workflows/sync-db.yml']
+    paths: ['sync/**','tests/sync_db.py','tests/http-db-evaluation.mjs','.github/workflows/sync-db.yml']
 permissions:
   contents: read
 jobs:
@@ -28,6 +28,9 @@ jobs:
       PGDATABASE: tec_test
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Prepare disposable database and separate roles
         run: |
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE tec_sync_owner NOLOGIN; CREATE ROLE tec_sync_gateway NOLOGIN; CREATE ROLE tec_sync_outsider NOLOGIN;'
@@ -35,3 +38,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f sync/db/evaluation.sql
       - name: Verify database behavior using separate sessions
         run: python3 tests/sync_db.py
+      - name: Verify signed identity through HTTP and actual database
+        env:
+          TEC_DISPOSABLE_DB: '1'
+        run: node tests/http-db-evaluation.mjs
