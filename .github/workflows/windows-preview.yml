@@ -1,0 +1,42 @@
+name: Windows desktop evaluation
+on:
+  pull_request:
+    paths: ['desktop/**', 'index.html', '.github/workflows/windows-preview.yml']
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'index.html', '.github/workflows/windows-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-preview:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish local Windows x64 evaluation app
+        run: dotnet publish desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-preview"
+      - name: Verify bundled HTML and executable
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\tec-preview"
+          if (!(Test-Path "$root\TimeEstimateChecker.exe")) { throw "Missing EXE" }
+          if ((Get-FileHash index.html).Hash -ne (Get-FileHash "$root\assets\index.html").Hash) { throw "HTML mismatch" }
+          if (Get-ChildItem $root -Recurse -File | Where-Object { $_.Name -match '\.(pfx|pem|key)$' }) { throw "Unexpected key file" }
+      - name: Exercise real WebView2 process with isolated fictional data
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
+          if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Smoke timed out" }
+          if ($p.ExitCode -ne 0) { throw "Smoke exit $($p.ExitCode)" }
+      - name: Retain evaluation artifact for inspection (not release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-estimate-checker-win-x64-unsigned-evaluation
+          path: ${{ runner.temp }}/tec-preview/
+          retention-days: 7
+          if-no-files-found: error
