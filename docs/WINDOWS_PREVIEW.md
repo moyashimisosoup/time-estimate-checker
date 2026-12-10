@@ -7,3 +7,6 @@
 - データは %LOCALAPPDATA%\TimeEstimateChecker\data\webview2 の同一オリジン内localStorage。Webブラウザと独立。終了時にタイマーを強制完了させず、再起動後に日時差で復元。手動JSON移行はv0.5機能を使用。ユーザーSID単位の同一セッションで二重起動を抑制。
 - CIはWindows x64 publish、内蔵HTMLハッシュ照合、別の一時プロファイルで実プロセス起動・開始・最前面切替・完了・解除を検査。合成データのみ。RuntimeやGUI制約で失敗した場合は合格扱いしない。非管理者物理端末、スリープ、長時間、再起動永続化、ファイル出力/取込、アクセシビリティは未検収。
 - 評価用CI artifactは署名なし、配布版ではない。Setup・署名・安定ランチャー・updaterはApp Factoryの共通仕様と権利/承認を確認後。共通kitコードを今回コピーしていない。評価成果物は正式公開しない。
+
+## PR検証記録
+2026-12-11 03:06 JST：PR #11のHEAD 4fdf3855b9842d89ff5f938c488dab74c6f2940e、[Windows CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48611793716)成功、[Web CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48611793765)成功。CI評価artifact 16434374418（51,898,018 bytes、CI報告digest sha256:a4a4a54bab48adff639eb400e5918b3e54e15aaa4a48f456c04144b0463a4b54）。7日保持、署名なし・正式releaseではない。統合commit a46990ce48b9dd92fd0e3db4c671815c11f7971f の主要5ファイルとHTMLのblob一致を確認。物理Windows未検収。
