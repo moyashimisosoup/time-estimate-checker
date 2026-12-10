@@ -29,3 +29,6 @@ AI分析用の仮名化Markdownは同期や復元の正本にはしない。
 - Supabase：AuthとPostgres RLSを組み合わせた利用者別権限、版番号による比較更新が設計しやすい。Tokyoリージョン候補あり。公式 https://supabase.com/docs/guides/auth 、https://supabase.com/docs/guides/database/postgres/row-level-security 、https://supabase.com/regions 、https://supabase.com/pricing 。既存ローカル計測を維持し独自の未送信操作キューを作る場合の第一評価候補（選定・契約ではない）。
 - Firebase Cloud Firestore：公式オフライン同期があるが、同じドキュメントへの複数変更は既定でlast-write-wins。現行の非上書き方針を維持するには版管理等の追加設計が必要。公式 https://firebase.google.com/docs/firestore/manage-data/enable-offline 、https://firebase.google.com/docs/firestore/security/rules-conditions 、https://firebase.google.com/pricing 。
 - いずれも無料枠は存在するが、容量/料金/停止条件/認証/データ所在・契約・ログ/バックアップを採用時に再確認。現時点では外部サービスへの登録、通信、認証鍵生成は行わない。
+
+## M4 改訂プロトコルの評価
+本番v1保存を変更しない独立protocol:2。既存完了記録をimportPlanで検証し正規化JSONのSHA-256、端末ID、操作ID、baseRevisionを付ける移行preview。稼働中タイマーを対象外にし元データを保全。仮想サーバーは改訂比較、同内容重複排除、再送の冪等性、操作ID異内容再利用拒否、変更カーソル、同時訂正の排他を評価。ローカルsnapshotは未送信・受領・競合を分離し、明示的な再送またはサーバー値採用を扱う。1記録1未確定操作。合成テストで同時競合・再送・カーソル・scope分離・非破壊移行を確認する。UI、端末IDの実生成/永続化、更新日時、本番v1移行、DB、認証、通信、削除は未実装。scopeは認証済みサーバーadapterが決める前提で認証の証明ではない。実DBではCAS/操作ID一意制約/変更履歴の原子性と保持期限、クライアントではsnapshotの原子保存・応答検証・操作IDの再利用防止が必要。実際のデータは外部送信しない。
