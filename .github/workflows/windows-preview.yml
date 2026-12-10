@@ -33,6 +33,27 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Smoke timed out" }
           if ($p.ExitCode -ne 0) { throw "Smoke exit $($p.ExitCode)" }
+      - name: Verify persistence across two actual Windows processes
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
+          $root = Join-Path ([IO.Path]::GetTempPath()) ("TimeEstimateChecker-restart-" + [Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          try {
+            foreach ($mode in @('--smoke-restart-start','--smoke-restart-finish')) {
+              $p = Start-Process -FilePath $exe -ArgumentList @($mode, ('"' + $root + '"')) -PassThru
+              if (!$p.WaitForExit(35000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+              if ($p.ExitCode -ne 0) { throw "$mode exit $($p.ExitCode)" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify App Factory health adapter contract
+        shell: pwsh
+        run: python tests/af_smoke.py "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
       - name: Retain evaluation artifact for inspection (not release)
         uses: actions/upload-artifact@v4
         with:

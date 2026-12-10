@@ -10,3 +10,6 @@
 
 ## PR検証記録
 2026-12-11 03:06 JST：PR #11のHEAD 4fdf3855b9842d89ff5f938c488dab74c6f2940e、[Windows CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48611793716)成功、[Web CI](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/48611793765)成功。CI評価artifact 16434374418（51,898,018 bytes、CI報告digest sha256:a4a4a54bab48adff639eb400e5918b3e54e15aaa4a48f456c04144b0463a4b54）。7日保持、署名なし・正式releaseではない。統合commit a46990ce48b9dd92fd0e3db4c671815c11f7971f の主要5ファイルとHTMLのblob一致を確認。物理Windows未検収。
+
+## v0.5.1 検証拡張
+二つの別プロセスで開始・中断・通常終了、再起動・中断復元・再開・完了を検査する合成smoke。CI専用に作成したTemp配下のGUID名プロファイルのみ使用。App Factory adapter仕様（参照HEAD eb191c32539b8fb3c1aed7ee66c3cb65e32464ab）に合わせた --af-update-smoke と隔離環境・30秒以内の正確な標準出力を検証。既存本番データにアクセスしない。共通kit本体は未導入、Setup/署名/更新の承認・実装は別。通常終了での復元試験であり突然の電源断やスリープ試験ではない。
