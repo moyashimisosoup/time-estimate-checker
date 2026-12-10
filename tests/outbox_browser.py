@@ -1,6 +1,8 @@
 """Run the isolated IndexedDB test in real headless Chrome, no external network."""
-import http.server, threading, tempfile, subprocess, shutil, pathlib, queue
+import http.server, threading, tempfile, subprocess, shutil, pathlib, queue, sys
 result=queue.Queue()
+mode = sys.argv[1] if len(sys.argv)>1 else "outbox"
+assert mode in {"outbox","app"}
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path!="/__result" or int(self.headers.get("Content-Length","0"))>8192:
@@ -13,11 +15,11 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 chrome=shutil.which("google-chrome") or shutil.which("chromium")
 assert chrome,"Chrome unavailable"
 with tempfile.TemporaryDirectory(prefix="tec-browser-") as profile:
-    p=subprocess.Popen([chrome,"--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run",f"--user-data-dir={profile}",f"http://127.0.0.1:{server.server_port}/tests/outbox-browser.html"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p=subprocess.Popen([chrome,"--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run",f"--user-data-dir={profile}",f"http://127.0.0.1:{server.server_port}/tests/{mode}-browser.html"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         message=result.get(timeout=45)
         assert message=="PASS",message
-        print("IndexedDB browser CAS/reopen/retry/ack passed")
+        print(mode+" real browser evaluation passed")
     finally:
         p.terminate()
         try:p.wait(timeout=10)
