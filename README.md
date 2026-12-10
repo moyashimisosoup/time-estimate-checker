@@ -5,7 +5,7 @@
 作業時間の見積もりと実績を簡単に記録し、時間感覚の傾向を分析・補正するWeb・Windows向けタイマー。**操作は軽く、分析は深く。** 日常は小さなタイマー、振り返りは本格的な分析画面。
 
 ## 現状
-2026-12-11: Web試作 v0.4.3 をmainに統合（初期版PR #1、v0.4は初期画面固定、不透明な吹き出し、専用分析画面・実測散布図・日別推移・記録バッジを追加）。[index.html](index.html) は単一HTMLの試作品。[試用方法と制約](docs/M1_PROTOTYPE.md)。ブラウザ実機・保存復元検収は未実施。Windows配布物、同期サービスは未実装。Pagesは公開済み（[公開URL](https://moyashimisosoup.github.io/time-estimate-checker/)、v0.4.3、配信CI成功・公開ページ取得確認）。名称は採用案（商標未調査）。ライセンスは別途決定する。
+2026-12-11: Web試作 v0.5 をmainに統合（初期版PR #1、v0.4は初期画面固定、不透明な吹き出し、専用分析画面・実測散布図・日別推移・記録バッジを追加）。[index.html](index.html) は単一HTMLの試作品。[試用方法と制約](docs/M1_PROTOTYPE.md)。ブラウザ実機・保存復元検収は未実施。Windows配布物、同期サービスは未実装。Pagesは公開済み（[公開URL](https://moyashimisosoup.github.io/time-estimate-checker/)、v0.5、配信状況はActions参照）。名称は採用案（商標未調査）。ライセンスは別途決定する。
 
 ## 設計文書
 - [基本設計](docs/DESIGN.md) / [UI](docs/UI_DESIGN.md)
