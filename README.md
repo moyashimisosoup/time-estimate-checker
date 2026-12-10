@@ -19,3 +19,5 @@
 [Windows評価実装](docs/WINDOWS_PREVIEW.md) / [同期設計](docs/SYNC_DESIGN.md)
 
 2026-12-11：PR #12で再起動復元試験・App Factory health契約試験・記録比較を追加。修正後PRのWeb/Windows CI成功。正式配布・クラウド同期は未実施。
+
+Windows配布・同期の結合評価：PR #16/#17で署名付き合成JWT→HTTP→実PostgreSQL、旧/新版実アプリのCI専用Setup・更新/復帰・中断記録互換を検証。Web公開v0.5.1は不変。正式配布と本番同期は未実施。[配布候補・検証](docs/WINDOWS_ADOPTION_PLAN.md) / [同期設計](docs/SYNC_DESIGN.md)。
