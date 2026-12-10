@@ -16,4 +16,10 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <Content Include="../index.html" Link="assets/index.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
+  <!-- WinForms-only host: exclude unused WPF reference, not its warning. -->
+  <Target Name="TecExcludeUnusedWpf" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UseWindowsForms)' == 'true' And '$(UseWPF)' != 'true'">
+    <ItemGroup>
+      <Reference Remove="@(Reference->WithMetadataValue('FileName','Microsoft.Web.WebView2.Wpf'))" />
+    </ItemGroup>
+  </Target>
 </Project>

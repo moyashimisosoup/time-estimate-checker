@@ -35,3 +35,6 @@ AI分析用の仮名化Markdownは同期や復元の正本にはしない。
 
 ## PostgreSQL評価用永続化
 sync/db/evaluation.sql は使い捨てDB専用。ユーザー単位の行ロック内で改訂比較・操作ID receipt・変更カーソルを一つのトランザクションで保存し、同一JSONBの再送と異内容競合を区別。所有者/信頼済みサーバーgateway/一般roleを分離し、一般roleへの関数実行とgatewayの直接テーブル操作を拒否。RLS有効だが所有者のSECURITY DEFINER関数が明示的に所有者で絞る。gatewayへ渡すUUIDは将来の認証済みサーバーが決定するもので、クライアント入力を信頼してはならない。実認証、RLSの利用者ポリシー、本番RPC、完全なv1検証とSHA-256再計算のサーバーadapterは未実装。CIは合成レコードで実DBの2接続競合、rollback、再送、カーソル、権限拒否を検証。Docker postgres:16 は評価用可変タグ。実サービス、実利用データ、公開UIには未接続。PostgreSQL SECURITY DEFINER設計参照 https://www.postgresql.org/docs/16/sql-createfunction.html 。
+
+## M4 gateway・端末永続化評価
+sync/gateway.mjsは信頼済み本人確認adapterのsubject UUIDからscopeを決定し、クライアント指定ownerを拒否。既存v1検証を注入し正規化hashを再計算、パラメータ化SQL adapterを用意。実認証provider・HTTP境界（bodyサイズ、rate limit、CORS、TLS、token検証）・実DB接続設定は未実装。sync/outbox.mjsは独立IndexedDBのsnapshot CAS（版番号比較・トランザクション完了後に成功）で未送信操作と受領状態の原子保存を評価。実ブラウザの別接続競合、閉じて再開、応答消失相当の再送、受領とキュー削除を合成試験。ブラウザデータ消去・電源断耐性は保証しない。v1本番保存と画面は変更せず、実データ送信なし。参照 https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction 。

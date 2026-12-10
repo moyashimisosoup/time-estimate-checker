@@ -14,3 +14,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/*.test.mjs
+      - name: Test real browser IndexedDB outbox
+        run: python3 tests/outbox_browser.py

@@ -24,7 +24,7 @@ jobs:
           if ($actual -ne "10.0.405") { throw "Unexpected SDK $actual" }
           dotnet --info
       - name: Publish local Windows x64 evaluation app
-        run: dotnet publish desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-preview"
+        run: dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-preview"
       - name: Verify bundled HTML and executable
         shell: pwsh
         run: |

@@ -20,3 +20,6 @@
 
 ## SDK監査
 統合後Windows CI 48614654716 のログで .NET 10.0.405 がインストールされても SDK 11.0.100 で実際にビルドされていたことを確認。WindowsBase 4.0/5.0 の MSB3277 警告は WebView2.Wpf 参照由来。global.json に 10.0.405、rollForward:disable、allowPrerelease:false を明記しCIで dotnet --version を検証する。警告を隠さない。SDK固定は再現性の基礎であり依存脆弱性監査・警告解消・正式配布の合格を意味しない。固定版の更新は別PRで検証する。参照 https://learn.microsoft.com/dotnet/core/tools/global-json 。
+
+## WinForms参照監査
+WebView2の不要WPF参照によるMSB3277を、WinForms専用条件の参照除外で解消する評価。既知報告 https://github.com/MicrosoftEdge/WebView2Feedback/issues/5219 および https://github.com/MicrosoftEdge/WebView2Feedback/issues/4860 を参照。警告抑制ではなくMSB3277をエラー化し、既存実プロセス検査を維持。正式配布・共通kit導入・依存脆弱性監査は別工程。
