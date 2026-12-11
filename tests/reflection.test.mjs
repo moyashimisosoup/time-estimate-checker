@@ -68,3 +68,18 @@ test("corrupt received hash fails closed before mirror creation",async()=>{
  const entry=[...f.m.values()][0].snapshot.acknowledged[0];entry.hash="0".repeat(64);
  await assert.rejects(a.previewReflection(s),/hash mismatch/);assert.equal(await a.reflectedArchive(),null);
 });
+
+test("export contains only compatible received records and reuses existing live import validation",async()=>{
+ const f=fixture(),a=await remote(f),s=source(),p=await a.previewReflection(s);
+ await a.confirmReflection(s,p.confirmation);
+ const r=await a.reflectedArchive();
+ assert.deepEqual(r.patch.records.map(x=>x.id).sort(),["new","same"]);assert.equal(r.patch.active,null);
+ assert.deepEqual(r.patch.predictionTrials.map(x=>x.recordId).sort(),["new","same"]);
+ const live=source();live.records[0]=copy(core.revise(record("same"),{title:"new local correction",endAt:61000,analysisExcluded:false},62000));
+ const plan=core.archivePlan(r.patch,live,live.predictionTrials);
+ assert.deepEqual(copy(plan.add).map(x=>x.id),["new"]);
+ assert.deepEqual(copy(plan.trialAdd).map(x=>x.recordId),["new"]);
+ assert.equal(plan.conflict,1);assert.equal(live.active.id,"running");
+ const again=await a.previewReflection();await a.confirmReflection(undefined,again.confirmation);
+ assert.deepEqual((await a.reflectedArchive()).patch,r.patch);
+});

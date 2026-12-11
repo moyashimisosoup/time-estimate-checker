@@ -41,9 +41,11 @@ try{
  const repeated=await prepareMigration({source,saved:restored,key:k,adapter});
  assert(repeated.summary.alreadyStaged,"resume migration");
  const mirrorKey="archive_mirror_fixture";
- const mirrorState={...initial,acknowledged:[first.entry]};
+ const mirrorUnit={id:"r",status:"completed",record:first.entry.record,trial:null};
+ const mirrorOp=await stage(initial,mirrorUnit,"mirror-op",validate),mirrorEntry=(await store.push("mirrorScope",mirrorOp.pending[0])).entry;
+ const mirrorState={...initial,acknowledged:[mirrorEntry]};
  assert(await d.compareAndSet(mirrorKey,0,mirrorState),"mirror initialize");
- const fixtureAdapter={validate,merge:(s,units)=>({next:{...s,records:[...s.records,...units]},add:units,trialAdd:[],conflicts:[],unchanged:[]})};
+ const fixtureAdapter={validate,merge:(s,units)=>({next:{...s,records:[...s.records,...units.map(u=>u.record)]},add:units.map(u=>u.record),trialAdd:[],conflicts:[],unchanged:[]})};
  const empty={schema_version:1,active:null,records:[]},ms=await d.read(mirrorKey);
  const rp=await prepareReflection({saved:ms,key:mirrorKey,adapter:fixtureAdapter,source:empty});
  assert(empty.records.length===0&&rp.summary.added===1,"read-only reflection preview");

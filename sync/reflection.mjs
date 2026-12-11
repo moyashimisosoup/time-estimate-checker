@@ -26,23 +26,30 @@ export async function prepareReflection({saved,key,adapter,source}){
  const plan=adapter.merge(local,units);
  blocked.push(...plan.conflicts);
  require(bytes(plan.next)<=10000000,"mirror capacity");
- const sourceHash=await hash(local),outputHash=await hash(plan.next);
- const receipt={schema:1,sourceHash,outputHash,added:plan.add.length,predictionsAdded:plan.trialAdd.length,blocked,unchanged:plan.unchanged.length};
+ // Export only compatible received units, never the source-only records or active timer.
+ // Include the corresponding record for every prediction so the existing import
+ // validator can reject a prediction when the live record has since changed.
+ const blockedIds=new Set(blocked.map(x=>x.recordId));
+ const eligible=units.filter(u=>!blockedIds.has(u.id));
+ const patch={schema_version:1,active:null,records:eligible.map(u=>u.record),predictionTrials:eligible.filter(u=>u.trial!==null&&u.trial!==undefined).map(u=>u.trial)};
+ require(bytes(patch)<=10000000,"patch capacity");
+ const sourceHash=await hash(local),outputHash=await hash(plan.next),patchHash=await hash(patch);
+ const receipt={schema:1,sourceHash,outputHash,patchHash,added:plan.add.length,predictionsAdded:plan.trialAdd.length,blocked,unchanged:plan.unchanged.length,exportable:eligible.length};
  const confirmation=await hash({key,version:saved.version,receipt});
- return {confirmation,receipt,archive:plan.next,summary:{confirmation,added:receipt.added,predictionsAdded:receipt.predictionsAdded,blocked:copy(blocked),unchanged:receipt.unchanged}};
+ return {confirmation,receipt,archive:plan.next,patch,summary:{confirmation,added:receipt.added,predictionsAdded:receipt.predictionsAdded,blocked:copy(blocked),unchanged:receipt.unchanged,exportable:receipt.exportable}};
 }
 export async function commitReflection({saved,key,adapter,source,prepared,confirmation,outbox}){
  require(typeof confirmation==="string"&&prepared?.confirmation===confirmation,"reflection confirmation required");
  const p=await prepareReflection({saved,key,adapter,source});
  require(p.confirmation===confirmation,"reflection changed; preview again");
  const next=copy(saved.snapshot);
- next.reflection={schema:1,archive:p.archive,receipt:p.receipt};
+ next.reflection={schema:1,archive:p.archive,patch:p.patch,receipt:p.receipt};
  require(await outbox.compareAndSet(key,saved.version,next),"snapshot changed; preview again");
  return {status:"reflected",...copy(p.summary)};
 }
 export async function readReflection(saved){
  const r=saved?.snapshot?.reflection;
  if(!r)return null;
- require(r.schema===1&&await hash(r.archive)===r.receipt.outputHash,"mirror integrity");
+ require(r.schema===1&&await hash(r.archive)===r.receipt.outputHash&&await hash(r.patch)===r.receipt.patchHash,"mirror or patch integrity");
  return copy(r);
 }
