@@ -1,0 +1,52 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Live sync bridge evaluation</title><iframe id="app" style="width:375px;height:780px"></iframe><script type="module">
+import {mountSyncReview} from "../sync/review-panel.mjs";
+import {accountController} from "../sync/account.mjs";
+import {archiveAdapter} from "../sync/archive.mjs";
+import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
+import {openOutbox} from "../sync/outbox.mjs";
+const check=(v,m)=>{if(!v)throw Error(m);};
+const key="time-estimate-checker.v1",A="11111111-1111-4111-8111-111111111111";
+try{
+ localStorage.removeItem(key);
+ const frame=document.querySelector("#app"),loaded=new Promise(r=>frame.onload=r);frame.src="../index.html";await loaded;
+ const w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id),core=w.makeCore();
+ const adapter=archiveAdapter(core),store=archiveReferenceStore(core),verify=async t=>t==="A"?{subject:A}:null;
+ const handler=archiveFetch({core,verifyIdentity:verify,archiveStore:store});
+ const db=await openOutbox(indexedDB,"tec-live-"+crypto.randomUUID());
+ const controller=accountController({issuer:"https://evaluation.invalid",audience:"test",verifyIdentity:verify,outbox:db,baseUrl:"https://evaluation.invalid/",fetcher:(url,init)=>handler(new Request(url,init)),validate:adapter.validate,wireVersion:3,archiveAdapter:adapter});
+ const rec=id=>core.transition(core.start(id,"synthetic",60000,1000,"Asia/Tokyo",-540),"complete",61000);
+ const remote=await controller.signIn("A");await remote.enqueue({archiveVersion:1,id:"received",status:"completed",record:rec("received"),trial:null},"remote");await remote.sync();controller.signOut();
+ $("title").value="local completed";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
+ $("title").value="running local";$("form").requestSubmit();await w.writerIdle();
+ const before=localStorage.getItem(key);check(JSON.parse(before).records.length===1&&JSON.parse(before).active,"running timer exists");
+ $("historyToggle").click();$("deviceTransfer").open=true;
+ check($("liveSyncReview").hidden&&$("syncConnectionNote").textContent.includes("未接続"),"offline default");
+ let downloads=[],resolveDownload;const original=w.URL.createObjectURL.bind(w.URL);
+ w.URL.createObjectURL=blob=>{blob.text().then(t=>{downloads.push(JSON.parse(t));resolveDownload?.();});return original(blob);};
+ w.HTMLAnchorElement.prototype.click=()=>{};
+ let done=new Promise(r=>resolveDownload=r);$("transferExport").click();await done;
+ check(downloads[0].active===null&&downloads[0].records.length===1,"portable completed-only archive");
+ check(localStorage.getItem(key)===before,"manual transfer read-only");
+ const panel=w.connectLiveSyncReview(mountSyncReview,()=>controller.current());
+ const root=$("liveSyncReview"),btn=k=>root.querySelector('[data-action="'+k+'"]');
+ async function click(k){check(!btn(k).disabled,"disabled "+k);btn(k).click();for(let i=0;i<300&&btn("refresh").disabled;i++)await new Promise(r=>setTimeout(r,10));check(!btn("refresh").disabled,"operation timeout "+k);}
+ check(btn("migration").disabled,"signed out no migration");
+ const a=await controller.signIn("A");panel.invalidate();
+ await click("migration");check(root.textContent.includes("追加 1件"),"live completed record review");
+ await click("confirm");check((await a.status()).pending===1,"staged completed only");check(localStorage.getItem(key)===before,"staging preserves live archive");
+ await click("sync");await click("reflection");await click("confirm");
+ done=new Promise(r=>resolveDownload=r);await click("export");await done;
+ const patch=downloads.at(-1);check(patch.active===null&&patch.records.some(r=>r.id==="received"),"received patch from actual page");
+ check(localStorage.getItem(key)===before,"reflection does not write live store");
+ $("transferImport").click();check(!$("restorePanel").hidden,"existing import opened");
+ const dt=new w.DataTransfer();dt.items.add(new w.File([JSON.stringify(patch)],"received.json",{type:"application/json"}));$("restoreFile").files=dt.files;$("restoreFile").dispatchEvent(new w.Event("change"));
+ for(let i=0;i<100&&$("restoreApply").disabled;i++)await new Promise(r=>setTimeout(r,25));
+ check(!$("restoreApply").disabled,"existing import requires confirmation");
+ $("restoreApply").click();await w.writerIdle();
+ const after=JSON.parse(localStorage.getItem(key));check(after.records.length===2&&JSON.stringify(after.active)===JSON.stringify(JSON.parse(before).active),"received record added, active timer preserved");
+ controller.signOut();panel.invalidate();check(btn("sync").disabled,"signed out");panel.dispose();check(root.hidden&&$("syncConnectionNote").textContent.includes("未接続"),"disconnected");
+ check(d.documentElement.scrollWidth<=frame.clientWidth+2,"mobile no overflow");
+ db.close();localStorage.removeItem(key);
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script></html>
