@@ -54,6 +54,13 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
           }
+      - name: Verify reserved update exit and non-overwriting backup using real WebView2
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--af-update-request-smoke' -PassThru
+          if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Update request smoke timed out" }
+          if ($p.ExitCode -ne 44881) { throw "Unexpected update request exit $($p.ExitCode)" }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

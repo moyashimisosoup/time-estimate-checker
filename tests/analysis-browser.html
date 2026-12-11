@@ -46,6 +46,13 @@ try{
  await choose(backup);assert(d.getElementById("restoreApply").disabled,"duplicate archive is no-op");
  await choose({schema_version:1,trials:[{...legacy,p50Ms:125000}]});assert(d.getElementById("restoreApply").disabled&&d.getElementById("restoreStatus").textContent.includes("競合 1件"),"trial conflict is no-op");
  await load();w=frame.contentWindow;d=w.document;d.getElementById("historyToggle").click();assert(d.getElementById("trialSummary").textContent.includes("評価 2件"),"restored trials evaluate");
+
+ assert(!d.getElementById("desktopUpdateRequest"),"ordinary Web has no update button");
+ const updateSnapshot=w.prepareUpdateBackup();assert(updateSnapshot.ok,"update backup accepted");
+ assert(JSON.parse(updateSnapshot.backup).predictionTrials.length===2,"update backup includes frozen predictions");
+ d.getElementById("retroToggle").click();assert(!w.prepareUpdateBackup().ok,"editing blocks update");d.getElementById("retroToggle").click();
+ const oldState=w.localStorage.getItem(key);w.localStorage.setItem(key,oldState+" ");assert(!w.prepareUpdateBackup().ok,"changed storage blocks update");w.localStorage.setItem(key,oldState);
+ assert(w.prepareUpdateBackup().ok,"unchanged storage permits update backup");
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>
