@@ -25,3 +25,6 @@ jobs:
 
       - name: Exercise account-scoped sync review UI in real Chrome
         run: python3 tests/outbox_browser.py sync-review-browser.html
+
+      - name: Exercise live timer sync bridge and manual transfer in real Chrome
+        run: python3 tests/outbox_browser.py live-sync-browser.html
