@@ -1,10 +1,10 @@
 name: Windows distribution lifecycle evaluation
 on:
   pull_request:
-    paths: ['distribution/**','tests/distribution_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
+    paths: ['distribution/**','tests/distribution_evaluation.py','tests/fixed_controller_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
   push:
     branches: [main]
-    paths: ['distribution/**','tests/distribution_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
+    paths: ['distribution/**','tests/distribution_evaluation.py','tests/fixed_controller_evaluation.py','desktop/**','index.html','global.json','.github/workflows/windows-distribution-evaluation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +40,22 @@ jobs:
             docs/WINDOWS_LICENSE_SCOPE.md
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 2e2b5631c367dabf07cc6eb50e43ade84f3a62d6
+          path: af-fixed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 996373493e2ba9c8a6e3788b1a58297e26e67932
+          path: af-fixed-license
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.405'
@@ -48,7 +64,10 @@ jobs:
           python-version: '3.12'
       - name: Verify source pins and MIT scope
         shell: pwsh
-        run: python tests/distribution_evaluation.py audit
+        run: |
+          python tests/distribution_evaluation.py audit
+          if ($LASTEXITCODE -ne 0) { throw "Offline kit audit failed" }
+          python tests/fixed_controller_evaluation.py audit
       - name: Build two actual app revisions (evaluation only)
         shell: pwsh
         run: |
@@ -69,10 +88,15 @@ jobs:
       - name: Exercise actual app package, Setup, update and rollback in isolated hosted runner
         shell: pwsh
         run: python tests/distribution_evaluation.py lifecycle
+      - name: Exercise fixed controller signature rejection and real app exit boundary
+        shell: pwsh
+        run: python tests/fixed_controller_evaluation.py exercise
       - name: Retain evidence only (no installer publication)
         uses: actions/upload-artifact@v4
         with:
           name: tec-distribution-evaluation-evidence
-          path: ${{ runner.temp }}/tec-distribution-evidence.json
+          path: |
+            ${{ runner.temp }}/tec-distribution-evidence.json
+            ${{ runner.temp }}/tec-fixed-controller-evidence.json
           if-no-files-found: error
           retention-days: 14

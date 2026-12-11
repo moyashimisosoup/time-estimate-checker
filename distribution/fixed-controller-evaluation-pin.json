@@ -1,0 +1,21 @@
+{
+  "source_commit": "2e2b5631c367dabf07cc6eb50e43ade84f3a62d6",
+  "license_commit": "996373493e2ba9c8a6e3788b1a58297e26e67932",
+  "files": {
+    "scripts/windows_fixed_setup.py": "bd47b37ba8ea6ae1ca9837e852e0c3495e04ec6e",
+    "scripts/windows_online_install.py": "ff96fb0558854aeff5153ec578cb91868b5b8e78",
+    "scripts/render_windows_fixed_setup.py": "e9e30fbb1d24ba6976359d9b0dbf6b28eb2d1853",
+    "scripts/windows_online_setup_ui.py": "e2560056e935a2e0334129ebfe7e115cf0f9af18",
+    "scripts/windows_verifier_runtime.py": "3606b54953aa28277a058f3916f6be9cc12161ef",
+    "scripts/windows_update_core.py": "fa95325c78c58568d17d48856c5a83b35f6f810d",
+    "scripts/windows_dist.py": "abfb097fda4c6d99f031cb52712559dd3afd6eaa",
+    "scripts/windows_update_worker.py": "1623e0f2f51a777c0a8877245c5ca490d535752d",
+    "scripts/windows_online_prepare.py": "a06c98205cf6f5c582c01976265d8fe060f2a903",
+    "scripts/windows_signed_feed.py": "2b24e2a26bbaae149699893dba1e23b1cd338fe1",
+    "scripts/windows_public_feed.py": "9f5344a1c6330a86900c52fa274ca8724765dd96",
+    "scripts/build_windows_package.py": "32667774ecdb8c87f82feca1c1d17329db48250e",
+    "scripts/verify_windows_signatures.ps1": "a5e09aa28062f5855faffe00d203c80fc09bfd3e",
+    "scripts/verify_windows_manifest.ps1": "866826f243adf78ce57eaa5d2fa362dcf1acd150"
+  },
+  "license_blob": "a4f21cf81f0fe1017abd580c0f0cbca0cbd11520"
+}
