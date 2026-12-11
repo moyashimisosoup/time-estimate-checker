@@ -436,7 +436,7 @@ function prepareUpdateBackup(){
  try{
    if(blocked||localStorage.getItem(key)!==raw)return fail("保存状態が変わりました。再読み込みしてください。");
    if(state.active)return fail("計測を完了してから更新してください。");
-   if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||pendingImport)return fail("編集中の記録・取り込みを完了するか閉じてください。");
+   if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport))return fail("編集中の記録・取り込みを完了するか閉じてください。");
    const data=readTrials();
    if(data.error||data.damaged)return fail("予測記録に読取不可または競合があります。");
    const snapshot={...state,predictionTrials:data.trials};
