@@ -15,7 +15,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         string mode = args.Length == 0 ? "" : args[0];
-        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish";
+        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish" or "--af-update-request-smoke";
         bool restart = mode is "--smoke-restart-start" or "--smoke-restart-finish";
         if (args.Length != (restart ? 2 : smoke ? 1 : 0)) return 2;
         if (mode == "--af-update-smoke" && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AF_WINDOWS_SMOKE_DATA_ROOT"))) return 2;
@@ -115,6 +115,22 @@ internal sealed class TimerWindow : Form
     private Rectangle normalBounds;
     private bool mini;
     private bool ready;
+    private bool updateBusy;
+    private const int UpdateRequestExit = 0xAF51;
+    // The new AF fixed-controller evaluation namespace is distinct from the old
+    // offline fixture and ordinary portable builds. This is a UI eligibility
+    // check, not a signature or controller-authenticity verification.
+    private static bool IsManagedEvaluationPayload()
+    {
+        try
+        {
+            var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AppFactoryEvaluation", "timeestimatechecker", "managed", "versions");
+            var relative = Path.GetRelativePath(versions, AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+            return System.Text.RegularExpressions.Regex.IsMatch(relative, @"\A[0-9]+\.[0-9]+\.[0-9]+\z");
+        }
+        catch { return false; }
+    }
     public int ExitCode { get; private set; }
 
     public TimerWindow(string root, string smokeMode)
@@ -199,6 +215,9 @@ internal sealed class TimerWindow : Form
                     {
                         case "mini:on": SetMini(true); break;
                         case "mini:off": SetMini(false); break;
+                        case "update:request":
+                            if (!smoke && IsManagedEvaluationPayload()) _ = RequestUpdateAsync(core);
+                            break;
                     }
                 }
                 catch (ArgumentException) { }
@@ -220,7 +239,31 @@ internal sealed class TimerWindow : Form
                 {
                     if (mode == "--smoke-restart-start") await RestartStartAsync(core);
                     else if (mode == "--smoke-restart-finish") await RestartFinishAsync(core);
+                    else if (mode == "--af-update-request-smoke") await UpdateRequestSmokeAsync(core);
                     else await SmokeAsync(core);
+                }
+                else if (IsManagedEvaluationPayload())
+                {
+                    await core.ExecuteScriptAsync("""
+                        (() => {
+                            const archive = document.getElementById("archive");
+                            if (!archive || document.getElementById("desktopUpdateRequest")) return;
+                            const section = document.createElement("div");
+                            section.className = "dash-card";
+                            const heading = document.createElement("h3");
+                            heading.textContent = "Windows版の更新";
+                            const note = document.createElement("p");
+                            note.className = "history-note";
+                            note.textContent = "記録をバックアップしてから更新画面を開きます。自動で通信・更新はしません。";
+                            const button = document.createElement("button");
+                            button.id = "desktopUpdateRequest";
+                            button.type = "button";
+                            button.textContent = "バックアップして更新画面へ";
+                            button.addEventListener("click", () => window.chrome.webview.postMessage("update:request"));
+                            section.append(heading, note, button);
+                            archive.append(section);
+                        })()
+                        """);
                 }
             };
             core.Navigate(Page);
@@ -233,6 +276,117 @@ internal sealed class TimerWindow : Form
         ExitCode = 1;
         if (!smoke) MessageBox.Show("起動・動作確認に失敗しました。\n" + reason, "時間チェッカー");
         Close();
+    }
+
+    private async Task<(string? Backup, string Reason)> ReadUpdateBackupAsync(CoreWebView2 core)
+    {
+        using var result = JsonDocument.Parse(await core.ExecuteScriptAsync("prepareUpdateBackup()"));
+        var value = result.RootElement;
+        if (value.GetProperty("ok").GetBoolean())
+            return (value.GetProperty("backup").GetString(), "");
+        return (null, value.GetProperty("reason").GetString() ?? "保存状態を確認してください。");
+    }
+
+    private static void WriteNewBackup(string path, string content)
+    {
+        // Never overwrite a selected existing file, even if it appeared after
+        // the save dialog. Verify durable file contents before exit handoff.
+        var bytes = new UTF8Encoding(false, true).GetBytes(content);
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+        if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+            throw new IOException("バックアップの読戻しが一致しません。");
+    }
+
+    private async Task RequestUpdateAsync(CoreWebView2 core)
+    {
+        if (updateBusy || IsDisposed) return;
+        updateBusy = true;
+        try
+        {
+            var snapshot = await ReadUpdateBackupAsync(core);
+            if (snapshot.Backup is null)
+            {
+                MessageBox.Show(this, snapshot.Reason, "更新前の確認", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this,
+                "計測記録と予測記録を新しいJSONファイルに保存し、このアプリを閉じて更新画面へ戻ります。続けますか？",
+                "更新前の確認", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            using var dialog = new SaveFileDialog
+            {
+                Title = "更新前のバックアップ",
+                Filter = "JSONファイル (*.json)|*.json",
+                DefaultExt = "json",
+                AddExtension = true,
+                FileName = "time-estimates-before-update-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json",
+                OverwritePrompt = true
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            var current = await ReadUpdateBackupAsync(core);
+            if (current.Backup != snapshot.Backup)
+                throw new InvalidOperationException("保存内容が変わりました。もう一度確認してください。");
+            WriteNewBackup(dialog.FileName, snapshot.Backup);
+            var after = await ReadUpdateBackupAsync(core);
+            if (after.Backup != snapshot.Backup)
+                throw new InvalidOperationException("保存内容が変わりました。更新を中止しました。");
+            ExitCode = UpdateRequestExit;
+            Close();
+        }
+        catch (Exception e)
+        {
+            if (!IsDisposed) MessageBox.Show(this, "更新を開始しませんでした。\n" + e.Message, "更新前の確認",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { updateBusy = false; }
+    }
+
+    private async Task UpdateRequestSmokeAsync(CoreWebView2 core)
+    {
+        try
+        {
+            var initial = await ReadUpdateBackupAsync(core);
+            if (initial.Backup is null) throw new InvalidOperationException("empty backup");
+            var started = await core.ExecuteScriptAsync("""
+                (() => {
+                    document.getElementById("title").value="synthetic update";
+                    document.querySelector("[data-min='5']").click();
+                    document.getElementById("form").requestSubmit();
+                    return prepareUpdateBackup().ok===false;
+                })()
+                """);
+            if (started != "true") throw new InvalidOperationException("active update guard");
+            var finished = await core.ExecuteScriptAsync("""
+                (() => {
+                    document.getElementById("finish").click();
+                    return prepareUpdateBackup().ok===true;
+                })()
+                """);
+            if (finished != "true") throw new InvalidOperationException("completed backup");
+            var snapshot = await ReadUpdateBackupAsync(core);
+            if (snapshot.Backup is null) throw new InvalidOperationException("missing backup");
+            using (var data = JsonDocument.Parse(snapshot.Backup))
+            {
+                var records = data.RootElement.GetProperty("records");
+                if (records.GetArrayLength()!=1 || records[0].GetProperty("title").GetString()!="synthetic update")
+                    throw new InvalidOperationException("wrong backup data");
+            }
+            var path = Path.Combine(dataRoot, "synthetic-update-backup.json");
+            WriteNewBackup(path, snapshot.Backup);
+            bool refused = false;
+            try { WriteNewBackup(path, "different"); }
+            catch (IOException) { refused = true; }
+            if (!refused || File.ReadAllText(path)!=snapshot.Backup)
+                throw new InvalidOperationException("overwrite guard");
+            var after = await ReadUpdateBackupAsync(core);
+            if (after.Backup != snapshot.Backup) throw new InvalidOperationException("backup changed");
+            ExitCode = UpdateRequestExit;
+            Close();
+        }
+        catch (Exception e) { Fail(e.Message); }
     }
 
     private async Task RestartStartAsync(CoreWebView2 core)
