@@ -3,6 +3,7 @@
 // issuer/audience. This is NOT an OAuth provider or a local token decoder.
 import {hash,stage} from "./protocol.mjs";
 import {transport,syncOnce} from "./client.mjs";
+import {prepareMigration,commitMigration} from "./migration.mjs";
 const require=(ok,msg)=>{if(!ok)throw Error(msg);};
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const validId=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
@@ -10,7 +11,7 @@ export async function accountKey({issuer,audience,subject}){
  require(typeof issuer==="string"&&issuer.startsWith("https://")&&typeof audience==="string"&&audience.length>0&&uuid(subject),"invalid identity namespace");
  return "account_"+await hash([issuer,audience,subject.toLowerCase()]);
 }
-export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate,wireVersion=2}){
+export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate,wireVersion=2,archiveAdapter=null}){
  require(typeof verifyIdentity==="function"&&typeof validate==="function"&&typeof outbox?.read==="function"&&typeof outbox?.compareAndSet==="function","missing adapter");
  require([2,3].includes(wireVersion),"invalid wire version");
  let generation=0,current=null;
@@ -42,9 +43,19 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    async push(op){live();const r=await api.push(op);live();return r;},
    async pull(cursor,limit){live();const r=await api.pull(cursor,limit);live();return r;}
   };
+  let prepared=null;
   const session={
    async status(){const {snapshot}=await scoped.read(key);live();return {pending:snapshot.pending.length,conflicts:snapshot.conflicts.length,acknowledged:snapshot.acknowledged.length,cursor:snapshot.cursor};},
    async enqueue(record,opId){const saved=await scoped.read(key);const next=await stage(saved.snapshot,record,opId,validate);live();require(await scoped.compareAndSet(key,saved.version,next),"snapshot changed; retry");live();},
+   async previewMigration(source){
+    live();require(wireVersion===3&&archiveAdapter,"archive migration unavailable");
+    const saved=await scoped.read(key);const p=await prepareMigration({source,saved,key,adapter:archiveAdapter});live();prepared=p;return structuredClone(p.summary);
+   },
+   async confirmMigration(source,confirmation){
+    live();require(wireVersion===3&&archiveAdapter&&prepared,"migration preview required");
+    const p=prepared;prepared=null;
+    const saved=await scoped.read(key);const r=await commitMigration({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,outbox:scoped});live();return r;
+   },
    async sync(options={}){live();const r=await syncOnce({outbox:scoped,key,api:guarded,validate,maxPush:options.maxPush,pageSize:options.pageSize});live();return r;}
   };
   live();current=session;return session;
