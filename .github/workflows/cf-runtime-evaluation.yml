@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.x'
+          node-version: '24.22.3'
       - name: Resolve initial lock candidate and install
         run: |
           if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts --no-audit --no-fund; fi
@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./node_modules/.bin/cf dev --port 8787 > "$RUNNER_TEMP/tec-cf.log" 2>&1 &
+          ./node_modules/.bin/cf dev --port 8787 --ip 127.0.0.1 > "$RUNNER_TEMP/tec-cf.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; cat "$RUNNER_TEMP/tec-cf.log"' EXIT
           for i in $(seq 1 60); do
