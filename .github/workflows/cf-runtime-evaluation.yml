@@ -9,9 +9,6 @@ permissions:
   contents: read
 jobs:
   local-only:
-    permissions:
-      contents: read
-      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -32,17 +29,10 @@ jobs:
       - name: Verify shared Node JWT and HTTP protocol
         working-directory: .
         run: node --test tests/http-sync.test.mjs tests/sync.test.mjs
-      - name: Retrieve exact reviewed lock from prior successful run
-        uses: actions/download-artifact@v4
-        with:
-          name: cf-lock-candidate
-          run-id: 48759069833
-          github-token: ${{ github.token }}
-          path: evaluation/cloudflare
-      - name: Verify lock bytes and expose public dependency metadata for commit
+      - name: Require exact committed lock
         run: |
+          test -f package-lock.json
           echo 'c9aee9fc73cd70473cd297d2a91c5c29da511b08421c62569d33044844a4372d  package-lock.json' | sha256sum -c -
-          node -e 'const b=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<b.length;i+=2000) console.log("AF_LOCK_CHUNK "+(i/2000)+" "+b.slice(i,i+2000))'
       - name: Inspect installed lifecycle scripts without running them
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
