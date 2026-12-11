@@ -3,6 +3,7 @@
 import {openOutbox} from "../sync/outbox.mjs";
 import {stage,receive,ReferenceStore} from "../sync/protocol.mjs";
 import {prepareMigration,commitMigration} from "../sync/migration.mjs";
+import {prepareReflection,commitReflection,readReflection} from "../sync/reflection.mjs";
 const assert=(x,m)=>{if(!x)throw Error(m);};
 const name="tec-test-"+crypto.randomUUID();
 const initial={protocol:2,deviceId:"A",cursor:0,pending:[],acknowledged:[],conflicts:[]};
@@ -39,7 +40,20 @@ try{
  assert(restored.snapshot.pending.length===1&&restored.snapshot.migration.operationIds[0]===restored.snapshot.pending[0].opId,"journal and queue durable");
  const repeated=await prepareMigration({source,saved:restored,key:k,adapter});
  assert(repeated.summary.alreadyStaged,"resume migration");
+ const mirrorKey="archive_mirror_fixture";
+ const mirrorUnit={id:"r",status:"completed",record:first.entry.record,trial:null};
+ const mirrorOp=await stage(initial,mirrorUnit,"mirror-op",validate),mirrorEntry=(await store.push("mirrorScope",mirrorOp.pending[0])).entry;
+ const mirrorState={...initial,acknowledged:[mirrorEntry]};
+ assert(await d.compareAndSet(mirrorKey,0,mirrorState),"mirror initialize");
+ const fixtureAdapter={validate,merge:(s,units)=>({next:{...s,records:[...s.records,...units.map(u=>u.record)]},add:units.map(u=>u.record),trialAdd:[],conflicts:[],unchanged:[]})};
+ const empty={schema_version:1,active:null,records:[]},ms=await d.read(mirrorKey);
+ const rp=await prepareReflection({saved:ms,key:mirrorKey,adapter:fixtureAdapter,source:empty});
+ assert(empty.records.length===0&&rp.summary.added===1,"read-only reflection preview");
+ await commitReflection({saved:ms,key:mirrorKey,adapter:fixtureAdapter,source:empty,prepared:rp,confirmation:rp.confirmation,outbox:d});
  d.close();
+ const e=await openOutbox(indexedDB,name),mirror=await readReflection(await e.read(mirrorKey));
+ assert(mirror.archive.records[0].id==="r"&&mirror.receipt.added===1,"atomic mirror and receipt reopen");
+ e.close();
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>

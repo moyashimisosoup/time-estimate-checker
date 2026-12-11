@@ -4,6 +4,7 @@
 import {hash,stage} from "./protocol.mjs";
 import {transport,syncOnce} from "./client.mjs";
 import {prepareMigration,commitMigration} from "./migration.mjs";
+import {prepareReflection,commitReflection,readReflection} from "./reflection.mjs";
 const require=(ok,msg)=>{if(!ok)throw Error(msg);};
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const validId=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
@@ -43,7 +44,7 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    async push(op){live();const r=await api.push(op);live();return r;},
    async pull(cursor,limit){live();const r=await api.pull(cursor,limit);live();return r;}
   };
-  let prepared=null;
+  let prepared=null,reflectionPreview=null;
   const session={
    async status(){const {snapshot}=await scoped.read(key);live();return {pending:snapshot.pending.length,conflicts:snapshot.conflicts.length,acknowledged:snapshot.acknowledged.length,cursor:snapshot.cursor};},
    async enqueue(record,opId){const saved=await scoped.read(key);const next=await stage(saved.snapshot,record,opId,validate);live();require(await scoped.compareAndSet(key,saved.version,next),"snapshot changed; retry");live();},
@@ -55,6 +56,19 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
     live();require(wireVersion===3&&archiveAdapter&&prepared,"migration preview required");
     const p=prepared;prepared=null;
     const saved=await scoped.read(key);const r=await commitMigration({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,outbox:scoped});live();return r;
+   },
+   async previewReflection(source){
+    live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");
+    const saved=await scoped.read(key);const p=await prepareReflection({saved,key,adapter:archiveAdapter,source});live();reflectionPreview=p;return structuredClone(p.summary);
+   },
+   async confirmReflection(source,confirmation){
+    live();require(wireVersion===3&&archiveAdapter&&reflectionPreview,"reflection preview required");
+    const p=reflectionPreview;reflectionPreview=null;
+    const saved=await scoped.read(key);const r=await commitReflection({saved,key,adapter:archiveAdapter,source,prepared:p,confirmation,outbox:scoped});live();return r;
+   },
+   async reflectedArchive(){
+    live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");
+    const r=await readReflection(await scoped.read(key));live();return r;
    },
    async sync(options={}){live();const r=await syncOnce({outbox:scoped,key,api:guarded,validate,maxPush:options.maxPush,pageSize:options.pageSize});live();return r;}
   };
