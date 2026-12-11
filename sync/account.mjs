@@ -2,6 +2,7 @@
 // The injected verifier must authenticate the exact credential against the configured
 // issuer/audience. This is NOT an OAuth provider or a local token decoder.
 import {hash,stage} from "./protocol.mjs";
+import {prepareConflictReview,commitConflictReview,readConflictRecovery} from "./conflict-review.mjs";
 import {prepareRevisionReview,commitRevisionReview} from "./revision-review.mjs";
 import {transport,syncOnce} from "./client.mjs";
 import {prepareMigration,commitMigration} from "./migration.mjs";
@@ -47,7 +48,7 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    async push(op){live();const r=await api.push(op);live();return r;},
    async pull(cursor,limit){live();const r=await api.pull(cursor,limit);live();return r;}
   };
-  let prepared=null,reflectionPreview=null,revisionPreview=null;
+  let prepared=null,reflectionPreview=null,revisionPreview=null,conflictPreview=null;
   const session={
    async status(){const {snapshot}=await scoped.read(key);live();return {pending:snapshot.pending.length,conflicts:snapshot.conflicts.length,acknowledged:snapshot.acknowledged.length,cursor:snapshot.cursor};},
    async enqueue(record,opId){const saved=await scoped.read(key);const next=await stage(saved.snapshot,record,opId,validate);live();require(await scoped.compareAndSet(key,saved.version,next),"snapshot changed; retry");live();},
@@ -68,6 +69,19 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
     live();require(wireVersion===3&&archiveAdapter&&revisionPreview,"revision preview required");
     const p=revisionPreview;revisionPreview=null;
     const saved=await scoped.read(key);const r=await commitRevisionReview({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,selected,outbox:scoped});live();return r;
+   },
+   async previewConflicts(source){
+    live();require(wireVersion===3&&archiveAdapter,"conflict review unavailable");
+    const saved=await scoped.read(key),p=await prepareConflictReview({source,saved,key,adapter:archiveAdapter});live();conflictPreview=p;return structuredClone(p.summary);
+   },
+   async confirmConflict(source,confirmation,recordId,choice){
+    live();require(wireVersion===3&&archiveAdapter&&conflictPreview,"conflict preview required");
+    const p=conflictPreview;conflictPreview=null;
+    const saved=await scoped.read(key),r=await commitConflictReview({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,recordId,choice,outbox:scoped});live();return r;
+   },
+   async conflictRecovery(){
+    live();require(wireVersion===3&&archiveAdapter,"conflict recovery unavailable");
+    const saved=await scoped.read(key),r=await readConflictRecovery(saved);live();return r;
    },
    async previewReflection(source){
     live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");

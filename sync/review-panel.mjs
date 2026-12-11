@@ -1,6 +1,6 @@
 // Evaluation UI only. No provider, credentials, network or live-store writer here.
 // The owner supplies a verified current session and a fresh local archive reader.
-export function mountSyncReview(root,{getSession,readSource,savePatch}){
+export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null}){
  if(!root||typeof getSession!=="function"||typeof readSource!=="function"||typeof savePatch!=="function")throw Error("review adapters required");
  root.innerHTML='<h2>同期の確認（評価用）</h2><p>元の記録は変更しません。同期は任意です。送信と受信の確認は別々に行います。</p><p data-status role="status" aria-live="polite"></p><div data-actions></div><div data-revisions></div>';
  const status=root.querySelector("[data-status]"),actions=root.querySelector("[data-actions]");
@@ -11,12 +11,14 @@ export function mountSyncReview(root,{getSession,readSource,savePatch}){
   b.addEventListener("click",()=>run(fn));return b;
  }
  function reset(){review=null;revisions.replaceChildren();}
+ function conflictChoice(){const input=revisions.querySelector("input[data-conflict]:checked");return input?{recordId:input.dataset.conflict,choice:input.value}:null;}
  function selected(){return Array.from(revisions.querySelectorAll("input:checked"),x=>x.value);}
  function controls(){
   const s=getSession();if(s!==observed){observed=s;reset();}
   for(const b of Object.values(buttons))b.disabled=disposed||busy||!s;
-  buttons.confirm.disabled=disposed||busy||!s||!review||(review.kind==="revision"&&selected().length===0);
-  for(const input of revisions.querySelectorAll("input"))input.disabled=disposed||busy||!s;
+  buttons.confirm.disabled=disposed||busy||!s||!review||(review.kind==="revision"&&selected().length===0)||(review.kind==="conflict"&&!conflictChoice());
+  if(buttons.recovery)buttons.recovery.disabled=disposed||busy||!s||typeof saveRecovery!=="function";
+  for(const input of revisions.querySelectorAll("input"))input.disabled=disposed||busy||!s||input.dataset.unavailable==="true";
   buttons.cancel.disabled=disposed||busy||!review;
   buttons.refresh.disabled=disposed||busy;
  }
@@ -50,6 +52,30 @@ export function mountSyncReview(root,{getSession,readSource,savePatch}){
   }
   msg("訂正の送信候補 "+p.candidates.length+"件・保留 "+p.blocked.length+"件"+(p.remaining?"・次回候補 "+p.remaining+"件":"")+"。選んで確定したものだけ送信待ちに追加します。異なる訂正履歴は上書きしません。");
  });
+ button("conflict","異なる記録を確認",async s=>{
+  reset();const p=await s.previewConflicts(await source(s));current(s);
+  review={kind:"conflict",session:s,confirmation:p.confirmation};
+  const format=x=>x===null?"不明":Math.round(x/600)/100+"分";
+  const describe=x=>x?(x.title||"作業名なし")+" / 開始 "+new Date(x.startAt).toLocaleString("ja-JP")+" / 見積 "+format(x.estimate)+" / 実績 "+format(x.wall)+" / 作業 "+format(x.active)+" / 中断 "+format(x.paused)+" / 訂正 "+x.corrections+"回"+(x.excluded?" / 分析対象外":"")+(x.prediction?" / 予測あり":""):"なし";
+  for(const item of p.candidates){
+   const box=root.ownerDocument.createElement("fieldset"),legend=root.ownerDocument.createElement("legend");legend.textContent="異なる記録";box.append(legend);
+   for(const [name,value] of [["この端末",item.local],["サーバー",item.remote],...(item.changed?[["以前の送信候補",item.rejected]]:[])]){
+    const p=root.ownerDocument.createElement("p");p.style.overflowWrap="anywhere";p.textContent=name+"："+describe(value);box.append(p);
+   }
+   for(const [choice,allowed,labelText] of [["server",item.canServer,"サーバー版を維持（この端末は変更しない）"],["local",item.canLocal,"この端末版を送信待ちにする"]]){
+    const label=root.ownerDocument.createElement("label"),input=root.ownerDocument.createElement("input");
+    input.type="radio";input.name="tec-conflict-choice";input.value=choice;input.dataset.conflict=item.recordId;input.dataset.unavailable=String(!allowed);input.style.width="auto";input.style.minHeight="0";input.addEventListener("change",controls);label.style.display="block";label.append(input,root.ownerDocument.createTextNode(labelText+(allowed?"":"（選択不可）")));box.append(label);
+   }
+   revisions.append(box);
+  }
+  msg("比較候補 "+p.candidates.length+"件"+(p.remaining?"・次回 "+p.remaining+"件":"")+"。1件ずつ選択して確定します。両版を復旧用に保存し、この端末の計測記録は変更しません。");
+ });
+ button("recovery","競合の復旧用JSONを保存",async s=>{
+  reset();const data=await s.conflictRecovery();current(s);
+  if(!data.entries.length){msg("確定済みの競合記録はありません。");return;}
+  if(typeof saveRecovery!=="function")throw Error("recovery download unavailable");
+  saveRecovery(JSON.stringify(data,null,2));msg("復旧用データを保存しました。通常の記録取り込みには使用できません。");
+ });
  button("sync","同期を実行",async s=>{reset();current(s);await s.sync();current(s);await refresh(s);});
  button("reflection","受信記録を確認",async s=>{
   reset();const existing=await s.reflectedArchive();current(s);
@@ -59,11 +85,15 @@ export function mountSyncReview(root,{getSession,readSource,savePatch}){
   msg("受信記録の追加候補 "+p.added+"件・予測 "+p.predictionsAdded+"件・保留 "+p.blocked.length+"件・出力可能 "+p.exportable+"件。確定しても元の計測記録は変更しません。");
  });
  button("confirm","確認して確定",async s=>{
-  const p=review,choices=selected();reset();if(!p||p.session!==s)throw Error("review required");
+  const p=review,choices=selected(),conflict=conflictChoice();reset();if(!p||p.session!==s)throw Error("review required");
   if(p.kind==="migration"){
    const data=await source(s);const r=await s.confirmMigration(data,p.confirmation);current(s);msg("送信待ち "+r.queued+"件を登録しました。まだ送信していません。");
   }else if(p.kind==="revision"){
    const data=await source(s);const r=await s.confirmRevisions(data,p.confirmation,choices);current(s);msg("訂正 "+r.queued+"件を送信待ちに登録しました。まだ送信していません。");
+  }else if(p.kind==="conflict"){
+   if(!conflict)throw Error("choice required");
+   const data=await source(s),r=await s.confirmConflict(data,p.confirmation,conflict.recordId,conflict.choice);current(s);
+   msg(r.queued?"両版を保全し、端末版を送信待ちに登録しました。まだ送信していません。":"両版を保全し、サーバー版を維持しました。この端末の記録は変更していません。");
   }else{
    const data=p.initialize?await source(s):undefined;const r=await s.confirmReflection(data,p.confirmation);current(s);msg("受信確認を保存しました。出力可能 "+r.exportable+"件。JSONを保存し、通常の記録取り込みで追加してください。");
   }
