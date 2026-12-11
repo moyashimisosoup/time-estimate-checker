@@ -32,12 +32,25 @@ try{
  $("restoreFile").files=data.files;$("restoreFile").dispatchEvent(new w.Event("change"));
  for(let i=0;i<30&&$("restoreApply").disabled;i++)await delay(50);
  check(!$("restoreApply").disabled&&$("restoreStatus").textContent.includes("追加 1件"),"restore preview");
- $("restoreApply").click();check(JSON.parse(localStorage.getItem(key)).records.length===11,"restore commit: "+$("restoreStatus").textContent+" / "+$("message").textContent);
+ // A same-document correction/addition after preview must require another explicit confirmation.
+ $("retroToggle").click();$("retroTitle").value="synthetic retrospective";
+ const localInput=t=>{const date=new Date(t);return new Date(t-date.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+ $("retroStart").value=localInput(Date.now()-3600000);$("retroEnd").value=localInput(Date.now()-1800000);$("retroSave").click();
+ check(JSON.parse(localStorage.getItem(key)).records.length===11,"same-tab addition");
+ $("restoreApply").click();check(JSON.parse(localStorage.getItem(key)).records.length===11&&$("restoreStatus").textContent.includes("記録が変わりました"),"changed source requires new review");
+ // Legacy sidecar changes do not alter raw timer storage but do alter the reviewed archive.
+ const trial=w.makeCore().makeTrial("orphan-fixture",60000,now,{p50:60000,p80:90000,n:5,scope:"all"});
+ const sidecar="time-estimate-checker.prediction-trial.v1.orphan-fixture";
+ w.localStorage.setItem(sidecar,JSON.stringify(trial));$("restoreApply").click();
+ check(JSON.parse(localStorage.getItem(key)).records.length===11&&$("restoreStatus").textContent.includes("記録が変わりました"),"sidecar change requires new review");
+ $("restoreApply").click();const imported=JSON.parse(localStorage.getItem(key));
+ check(imported.records.length===12&&imported.predictionTrials.some(t=>t.recordId==="orphan-fixture"),"restore commit and sidecar preservation: "+$("restoreStatus").textContent);
+ w.localStorage.removeItem(sidecar);
  check(d.documentElement.scrollWidth<=frame.clientWidth+2,"mobile horizontal overflow");
  frame.style.width="1050px";await delay(100);check(d.documentElement.scrollWidth<=frame.clientWidth+2,"desktop horizontal overflow");
  $("closeHistory").click();check($("historyPanel").hidden,"back");
  const retained=w.localStorage.getItem(key);w.dispatchEvent(new w.StorageEvent("storage",{key,newValue:"stale-notification"}));$("title").value="after stale event";$("form").requestSubmit();check(JSON.parse(w.localStorage.getItem(key)).active?.title==="after stale event","stale event does not block save");
- const current=JSON.parse(w.localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...current,records:[...current.records,{...synthetic[0],id:"external"}]}));await delay(100);$("finish").click();check(JSON.parse(localStorage.getItem(key)).active!==null&&JSON.parse(localStorage.getItem(key)).records.length===12,"cross-context write blocked");
+ const current=JSON.parse(w.localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...current,records:[...current.records,{...synthetic[0],id:"external"}]}));await delay(100);$("finish").click();check(JSON.parse(localStorage.getItem(key)).active!==null&&JSON.parse(localStorage.getItem(key)).records.length===13,"cross-context write blocked");
  localStorage.removeItem(key);
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:String(e.stack||e)});}
