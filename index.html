@@ -507,6 +507,9 @@ function connectLiveSyncReview(mount,getSession){
    C.archivePlan(payload,{schema_version:1,active:null,records:[]},[]);
    if(new TextEncoder().encode(text).length>10*1024*1024)throw Error("取り込み上限を超えています。");
    download("time-estimates-received.json",text,"application/json");
+  },saveRecovery:text=>{
+   const data=JSON.parse(text);if(data.kind!=="tec-conflict-recovery"||!Array.isArray(data.entries))throw Error("復旧用データの形式を確認してください。");
+   download("time-estimates-conflict-recovery.json",text,"application/json");
   }});
   if(typeof panel?.invalidate!=="function"||typeof panel?.dispose!=="function")throw Error("同期画面を接続できません。");
   liveReview=panel;

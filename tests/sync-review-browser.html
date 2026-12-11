@@ -18,9 +18,9 @@ try{
  const controller=accountController({issuer:"https://evaluation.invalid",audience:"test",verifyIdentity:verify,outbox:db,baseUrl:"https://evaluation.invalid/",fetcher:(url,init)=>handler(new Request(url,init)),validate:adapter.validate,wireVersion:3,archiveAdapter:adapter});
  const rec=core.transition(core.start("r","synthetic",60000,1000,"Asia/Tokyo",-540),"complete",61000);
  const trial=core.makeTrial("r",60000,1000,{p50:60000,p80:90000,n:5,scope:"all"});
- let source={schema_version:1,active:null,records:[rec],predictionTrials:[trial]},exported=null;
+ let source={schema_version:1,active:null,records:[rec],predictionTrials:[trial]},exported=null,recovery=null;
  const before=JSON.stringify(source),root=document.querySelector("#panel");
- const panel=mountSyncReview(root,{getSession:()=>controller.current(),readSource:()=>source,savePatch:text=>{exported=JSON.parse(text);}});
+ const panel=mountSyncReview(root,{getSession:()=>controller.current(),readSource:()=>source,savePatch:text=>{exported=JSON.parse(text);},saveRecovery:text=>{recovery=JSON.parse(text);}});
  const btn=k=>root.querySelector('[data-action="'+k+'"]');
  const status=()=>root.querySelector("[data-status]").textContent;
  async function click(k){check(!btn(k).disabled,"disabled "+k);btn(k).click();for(let i=0;i<200&&btn("refresh").disabled;i++)await new Promise(r=>setTimeout(r,10));check(!btn("refresh").disabled,"operation timeout "+k);}
@@ -49,6 +49,13 @@ try{
  check(!btn("confirm").disabled,"explicit choice");
  await click("confirm");check((await again.status()).pending===1&&store.pull(A).changes.length===1,"correction staged only");
  exported=null;await click("export");check(exported===null,"pending edit blocks stale receipt export");
+ await click("sync");
+ source={schema_version:1,active:null,records:[core.revise(rec,{title:"alternate branch",endAt:rec.endAt,analysisExcluded:false},63000)],predictionTrials:[trial]};
+ await click("conflict");check(root.textContent.includes("alternate branch")&&btn("confirm").disabled,"compare without default");
+ const serverChoice=root.querySelector('[data-conflict][value="server"]');serverChoice.click();
+ await click("confirm");check(status().includes("サーバー版を維持"),"explicit server retention");
+ await click("recovery");check(recovery?.entries.length===1&&recovery.entries[0].payload.local.record.title==="alternate branch","both-version recovery");
+ await click("conflict");check(status().includes("比較候補 0件"),"reviewed pair suppressed");
  panel.dispose();
  const frame=document.createElement("iframe");
  const loaded=new Promise(resolve=>frame.onload=resolve);frame.srcdoc="<p>synthetic second tab</p>";document.body.append(frame);await loaded;
