@@ -28,3 +28,6 @@ jobs:
 
       - name: Exercise live timer sync bridge and manual transfer in real Chrome
         run: python3 tests/outbox_browser.py live-sync-browser.html
+
+      - name: Exercise signed expiring account sessions in real Chrome
+        run: python3 tests/outbox_browser.py signed-session-browser.html

@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>Signed session evaluation</title><script type="module">
+import {webIdentityVerifier,rotatingIdentityVerifier} from "../sync/web-identity.mjs";
+import {accountController} from "../sync/account.mjs";
+import {openOutbox} from "../sync/outbox.mjs";
+import {archiveAdapter} from "../sync/archive.mjs";
+import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
+const check=(x,m)=>{if(!x)throw Error(m);};
+const A="11111111-1111-4111-8111-111111111111",B="22222222-2222-4222-8222-222222222222",issuer="https://evaluation.invalid/auth/v1",audience="authenticated";
+let now=2000000000;
+const encode=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const json=x=>encode(new TextEncoder().encode(JSON.stringify(x)));
+try{
+ const html=await(await fetch("../index.html")).text(),core=Function(new DOMParser().parseFromString(html,"text/html").getElementById("core").textContent+";return makeCore()")(),adapter=archiveAdapter(core);
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ const jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),alg:"ES256",kid:"synthetic",use:"sig"},jwks={keys:[jwk]};
+ async function token(sub,exp=now+60){const body=json({alg:"ES256",kid:"synthetic"})+"."+json({iss:issuer,aud:audience,sub,iat:now-1,exp});return body+"."+encode(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(body))));}
+ const local=await webIdentityVerifier({issuer,audience,jwks,now:()=>now,includeExpiry:true});
+ let keyFetch=0;
+ const server=rotatingIdentityVerifier({issuer,audience,jwksUrl:issuer+"/.well-known/jwks.json",now:()=>now,leeway:0,fetcher:async()=>{keyFetch++;return new Response(JSON.stringify(jwks));}});
+ const store=archiveReferenceStore(core),handler=archiveFetch({core,verifyIdentity:server,archiveStore:store}),db=await openOutbox(indexedDB,"tec-signed-"+crypto.randomUUID());
+ let requests=0;
+ const config={issuer,audience,verifyIdentity:local,outbox:db,baseUrl:"https://evaluation.invalid/",fetcher:(url,init)=>{requests++;return handler(new Request(url,init));},validate:adapter.validate,wireVersion:3,archiveAdapter:adapter,requireExpiry:true,now:()=>now};
+ const c=accountController(config),r=core.transition(core.start("record","synthetic",60000,1000,"Asia/Tokyo",-540),"complete",61000),source={schema_version:1,active:null,records:[r],predictionTrials:[]};
+ const first=await c.signIn(await token(A,now+5)),p=await first.previewMigration(source);await first.confirmMigration(source,p.confirmation);
+ now+=5;check(c.current()===null,"expired session hidden");
+ let denied=false;try{await first.sync();}catch{denied=true;}check(denied&&requests===0,"expired session never sends");
+ const other=await c.signIn(await token(B));check((await other.status()).pending===0,"other subject isolated");await other.sync();
+ const again=await c.signIn(await token(A));check((await again.status()).pending===1,"same subject restores queue");await again.sync();
+ check(store.pull(A).changes.length===1&&store.pull(B).changes.length===0&&keyFetch===1,"signed v3 gateway and scoped storage");
+ const old=await token(A,now+1);now+=2;
+ denied=false;try{await c.signIn(old);}catch{denied=true;}check(denied&&c.current()===null,"expired token rejected even within signature leeway");
+ const missing=accountController({...config,verifyIdentity:async()=>({subject:A})});
+ denied=false;try{await missing.signIn("synthetic");}catch{denied=true;}check(denied,"missing verified expiry rejected");
+ db.close();await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script>
