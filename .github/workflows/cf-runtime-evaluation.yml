@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.3'
+      - name: Verify shared Node JWT and HTTP protocol
+        working-directory: .
+        run: node --test tests/http-sync.test.mjs tests/sync.test.mjs
       - name: Resolve initial lock candidate and install
         run: |
           if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts --no-audit --no-fund; fi

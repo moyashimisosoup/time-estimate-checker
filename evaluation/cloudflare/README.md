@@ -4,3 +4,6 @@ Provisional pins: cf 1.0.0, Wrangler 4.163.0, Node 24.22.3 (observed in first CI
 References: https://developers.cloudflare.com/changelog/post/2026-12-08-general-availability/ ; https://developers.cloudflare.com/cf/projects/ ; https://developers.cloudflare.com/cf/wrangler/migrate/ .
 
 First CI 48717303941: cf/Wrangler installation, shared core generation, build and credential-free dry-run passed. Lock candidate artifact 16488743385. Local startup rejected compatibility date 2026-12-08; installed server reports maximum 2026-11-23. Pin to that reported date and retry; JWT and runtime probe not yet verified. npm install-script warnings (esbuild/workerd) require dependency review before adoption.
+
+## Muse audit 2026-12-11
+Observed workerd JWK export includes undefined private-field keys, and node:crypto dsaEncoding ieee-p1363 is unsupported. Normalize only synthetic public JWK exports; keep private-field rejection in the shared verifier. Candidate shared signature verification uses WebCrypto for RS256 and ES256, retaining JWT claims and header checks and RSA minimum length. Node tests still sign independently with node:crypto; the workerd probe signs with WebCrypto. Runtime/lock evidence pending. No production changes, real provider, D1 or deployment. Lock candidate remains unreviewed.
