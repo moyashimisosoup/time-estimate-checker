@@ -53,3 +53,16 @@ test("fixed prediction cannot be overwritten and stale review rejects",async()=>
  p=await a.previewConflicts(s);await assert.rejects(a.confirmConflict(archive([revised(r,"changed")]),p.confirmation,"r","server"),/changed/);
  p=await a.previewConflicts(s);await c.signIn("B");await assert.rejects(a.confirmConflict(s,p.confirmation,"r","server"),/session changed/);
 });
+
+test("server adoption requires durable server decision and exact current pair",async()=>{
+ const f=fixture(),a=await f.controller().signIn("A"),r=record("r");await seed(a,[revised(r,"server edit")],[trial("r")]);
+ const source=archive([revised(r,"local edit")],[trial("r")]),before=copy(source);
+ assert.equal((await a.previewServerAdoption(source)).candidates.length,0);
+ const p=await a.previewConflicts(source);await a.confirmConflict(source,p.confirmation,"r","server");
+ let q=await a.previewServerAdoption(source);assert.equal(q.candidates.length,1);
+ await assert.rejects(a.confirmServerAdoption(archive([revised(r,"changed")],[trial("r")]),q.confirmation,"r"),/changed/);
+ q=await a.previewServerAdoption(source);const item=await a.confirmServerAdoption(source,q.confirmation,"r");
+ assert.equal(item.before.record.title,"local edit");assert.equal(item.after.record.title,"server edit");assert.deepEqual(source,before);
+ assert.equal((await a.conflictRecovery()).entries.length,1);
+ assert.equal((await a.previewServerAdoption(archive([item.after.record],[trial("r")]))).candidates.length,0);
+});
