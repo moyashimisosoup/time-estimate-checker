@@ -2,6 +2,7 @@
 <script type="module">
 import {openOutbox} from "../sync/outbox.mjs";
 import {stage,receive,ReferenceStore} from "../sync/protocol.mjs";
+import {prepareMigration,commitMigration} from "../sync/migration.mjs";
 const assert=(x,m)=>{if(!x)throw Error(m);};
 const name="tec-test-"+crypto.randomUUID();
 const initial={protocol:2,deviceId:"A",cursor:0,pending:[],acknowledged:[],conflicts:[]};
@@ -28,7 +29,17 @@ try{
  const saved=await c.read("userA");
  assert(saved.snapshot.pending.length===0&&saved.snapshot.acknowledged[0].recordId==="r","atomic ack");
  assert(await c.read("userB")===null,"partition");
+ const k="archive_browser_fixture",source={schema_version:1,active:null,records:[{id:"m",status:"completed"}]},adapter={preview:s=>({units:s.records,deferred:[]}),validate};
+ assert(await c.compareAndSet(k,0,initial),"archive initialize");
+ const before=await c.read(k),prepared=await prepareMigration({source,saved:before,key:k,adapter});
+ const result=await commitMigration({source,saved:before,key:k,adapter,prepared,confirmation:prepared.summary.confirmation,outbox:c});
+ assert(result.queued===1,"migration staged");
  c.close();
+ const d=await openOutbox(indexedDB,name),restored=await d.read(k);
+ assert(restored.snapshot.pending.length===1&&restored.snapshot.migration.operationIds[0]===restored.snapshot.pending[0].opId,"journal and queue durable");
+ const repeated=await prepareMigration({source,saved:restored,key:k,adapter});
+ assert(repeated.summary.alreadyStaged,"resume migration");
+ d.close();
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>
