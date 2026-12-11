@@ -41,8 +41,13 @@ try{
  await click("reflection");await controller.signIn("B");panel.invalidate();check(btn("confirm").disabled,"account switch invalidates consent");
  exported=null;await click("export");check(exported===null,"other account cannot export");
  await controller.signIn("A");panel.invalidate();await click("export");check(exported?.records.length===1,"review receipt recovered");
- const again=controller.current(),edited={...rec,title:"corrected"};
- await again.enqueue({...adapter.preview({schema_version:1,active:null,records:[rec],predictionTrials:[trial]}).units[0],record:edited},"new-edit");
+ const again=controller.current(),edited=core.revise(rec,{title:"corrected",endAt:rec.endAt,analysisExcluded:false},62000);
+ source={schema_version:1,active:null,records:[edited],predictionTrials:[trial]};
+ await click("revision");check(status().includes("送信候補 1件"),"correction preview");
+ check(btn("confirm").disabled&&root.textContent.includes("corrected"),"no preselection and explicit comparison");
+ const checkbox=root.querySelector("[data-revisions] input");checkbox.click();
+ check(!btn("confirm").disabled,"explicit choice");
+ await click("confirm");check((await again.status()).pending===1&&store.pull(A).changes.length===1,"correction staged only");
  exported=null;await click("export");check(exported===null,"pending edit blocks stale receipt export");
  panel.dispose();
  const frame=document.createElement("iframe");

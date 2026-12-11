@@ -2,6 +2,7 @@
 // The injected verifier must authenticate the exact credential against the configured
 // issuer/audience. This is NOT an OAuth provider or a local token decoder.
 import {hash,stage} from "./protocol.mjs";
+import {prepareRevisionReview,commitRevisionReview} from "./revision-review.mjs";
 import {transport,syncOnce} from "./client.mjs";
 import {prepareMigration,commitMigration} from "./migration.mjs";
 import {prepareReflection,commitReflection,readReflection} from "./reflection.mjs";
@@ -46,7 +47,7 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    async push(op){live();const r=await api.push(op);live();return r;},
    async pull(cursor,limit){live();const r=await api.pull(cursor,limit);live();return r;}
   };
-  let prepared=null,reflectionPreview=null;
+  let prepared=null,reflectionPreview=null,revisionPreview=null;
   const session={
    async status(){const {snapshot}=await scoped.read(key);live();return {pending:snapshot.pending.length,conflicts:snapshot.conflicts.length,acknowledged:snapshot.acknowledged.length,cursor:snapshot.cursor};},
    async enqueue(record,opId){const saved=await scoped.read(key);const next=await stage(saved.snapshot,record,opId,validate);live();require(await scoped.compareAndSet(key,saved.version,next),"snapshot changed; retry");live();},
@@ -58,6 +59,15 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
     live();require(wireVersion===3&&archiveAdapter&&prepared,"migration preview required");
     const p=prepared;prepared=null;
     const saved=await scoped.read(key);const r=await commitMigration({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,outbox:scoped});live();return r;
+   },
+   async previewRevisions(source){
+    live();require(wireVersion===3&&archiveAdapter,"revision review unavailable");
+    const saved=await scoped.read(key);const p=await prepareRevisionReview({source,saved,key,adapter:archiveAdapter});live();revisionPreview=p;return structuredClone(p.summary);
+   },
+   async confirmRevisions(source,confirmation,selected){
+    live();require(wireVersion===3&&archiveAdapter&&revisionPreview,"revision preview required");
+    const p=revisionPreview;revisionPreview=null;
+    const saved=await scoped.read(key);const r=await commitRevisionReview({source,saved,key,adapter:archiveAdapter,prepared:p,confirmation,selected,outbox:scoped});live();return r;
    },
    async previewReflection(source){
     live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");

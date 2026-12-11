@@ -1,0 +1,7 @@
+# Explicit correction review
+
+An authenticated v3 session can review local completed records that differ from its acknowledged server revision. Only an identical record with an attached previously absent prediction, or a local correction whose history extends the acknowledged history and whose first new before-image matches it, can be proposed. Immutable start/original-estimate metadata, non-completion events and existing fixed predictions must remain unchanged. This is structural history validation, not cryptographic proof of authorship. Divergent branches, pending edits, already-conflicted records and fixed-prediction changes are held for separate resolution.
+
+The review panel lists both versions and requires an unchecked-by-default per-record selection and confirmation. At most 50 are presented per review; no automatic selection. Confirmation recomputes the full source/queue version and atomically stages only selected reviewed units using the acknowledged revision. No transmission until explicit sync; normal server CAS protects concurrent server changes. Source timer data is never modified. The real browser test exercises selection, pending receipt protection and account changes; node tests cover stale review, divergent histories and fixed predictions.
+
+This does not implement automatic resolution of competing branches or replace the live record from the server. Real authentication and deployment are not included.
