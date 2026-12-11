@@ -28,7 +28,7 @@ async function probe(){
  check((await verifier(rsa))?.subject===A,"RS256");
  check((await verifier(es))?.subject===A,"ES256");
  check(await verifier(await token(A,"ES256",{aud:"wrong"}))===null,"wrong audience");
- check(await verifier(es.replace(/\\.[^.]+$/,".AAAA"))===null,"tampered signature");
+ check(await verifier(es.replace(/\.[^.]+$/,".AAAA"))===null,"tampered signature");
  let privateRejected=false;
  try{identityVerifier({issuer,audience,jwks:{keys:[{...jwks.keys[0],d:undefined}]}});}catch{privateRejected=true;}
  check(privateRejected,"private field rejection");
