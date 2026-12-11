@@ -34,8 +34,8 @@ export async function migrationPreview(v1,deviceId,newId,validate){
 // This is an in-memory reference model. Real CAS, receipt and change-log writes must
 // be atomic in a durable database transaction.
 export class ReferenceStore{
-  #scopes=new Map();#serial=Promise.resolve();#validate;
-  constructor(validate){require(typeof validate==="function","validator required");this.#validate=validate;}
+  #scopes=new Map();#serial=Promise.resolve();#validate;#allowUpdate;
+  constructor(validate,{allowUpdate=()=>true}={}){require(typeof validate==="function"&&typeof allowUpdate==="function","validator required");this.#validate=validate;this.#allowUpdate=allowUpdate;}
   #scope(scope){require(token(scope),"invalid scope");if(!this.#scopes.has(scope))this.#scopes.set(scope,{records:new Map(),receipts:new Map(),changes:[]});return this.#scopes.get(scope);}
   push(scope,input){
     const captured=copy(input);
@@ -48,7 +48,7 @@ export class ReferenceStore{
     if(prior){require(prior.fp===fp,"operation ID reuse");return copy(prior.response);}
     const current=s.records.get(op.recordId);let response;
     if(current?.hash===op.hash)response={status:"identical",entry:copy(current)};
-    else if((current?.revision??0)!==op.baseRevision)response={status:"conflict",entry:current?copy(current):null};
+    else if((current?.revision??0)!==op.baseRevision||(current&&!this.#allowUpdate(copy(current.record),copy(op.record))))response={status:"conflict",entry:current?copy(current):null};
     else{
       const entry={recordId:op.recordId,revision:(current?.revision??0)+1,hash:op.hash,record:op.record,cursor:s.changes.length+1};
       s.records.set(op.recordId,entry);s.changes.push(entry);response={status:"applied",entry:copy(entry)};

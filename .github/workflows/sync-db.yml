@@ -42,3 +42,13 @@ jobs:
         env:
           TEC_DISPOSABLE_DB: '1'
         run: node tests/http-db-evaluation.mjs
+
+      - name: Prepare isolated archive schema and roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE tec_archive_owner NOLOGIN; CREATE ROLE tec_archive_gateway NOLOGIN; CREATE ROLE tec_archive_outsider NOLOGIN;'
+          psql -X -v ON_ERROR_STOP=1 -c 'GRANT CREATE ON DATABASE tec_test TO tec_archive_owner;'
+          psql -X -v ON_ERROR_STOP=1 -f sync/db/archive-evaluation.sql
+      - name: Verify archive v3 through Fetch and separate PostgreSQL
+        env:
+          TEC_DISPOSABLE_DB: '1'
+        run: node tests/archive-db-evaluation.mjs

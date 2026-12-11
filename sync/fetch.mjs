@@ -26,7 +26,8 @@ async function body(req){
   for(const chunk of chunks){bytes.set(chunk,pos);pos+=chunk.byteLength;}
   try{return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}catch{reject(400);}
 }
-export function syncFetch({verifyIdentity,validateRecord,store,allowedOrigins=[]}){
+export function syncFetch({verifyIdentity,validateRecord,store,allowedOrigins=[],wireVersion=2}){
+  if(![2,3].includes(wireVersion))throw Error("invalid wire version");
   if(typeof verifyIdentity!=="function"||typeof validateRecord!=="function"||typeof store?.push!=="function"||typeof store?.pull!=="function"||
      !Array.isArray(allowedOrigins)||allowedOrigins.some(o=>typeof o!=="string"||o==="*"||o==="null"))throw Error("invalid server configuration");
   const origins=new Set(allowedOrigins),guarded={};
@@ -38,7 +39,7 @@ export function syncFetch({verifyIdentity,validateRecord,store,allowedOrigins=[]
       const origin=request.headers.get("origin");
       if(origin!==null){if(!origins.has(origin))reject(403);headers.set("Access-Control-Allow-Origin",origin);}
       const url=new URL(request.url),path=url.pathname;
-      const route=!url.search&&(path==="/v2/push"?"push":path==="/v2/pull"?"pull":null);
+      const route=!url.search&&(path===`/v${wireVersion}/push`?"push":path===`/v${wireVersion}/pull`?"pull":null);
       if(!route)reject(404);
       let total=0;for(const [key,value] of request.headers){total+=new TextEncoder().encode(key+value).length+4;if(total>16384)reject(431);}
       if(request.method==="OPTIONS"&&origin){
@@ -53,7 +54,7 @@ export function syncFetch({verifyIdentity,validateRecord,store,allowedOrigins=[]
       if(!auth)reject(401);
       let identity;try{identity=await verifyIdentity(auth[1]);}catch{reject(401);}
       if(!uuid(identity?.subject))reject(401);
-      const input=await body(request),g=gateway({verifyIdentity:async()=>identity,validateRecord,store:guarded});
+      const input=await body(request),g=gateway({verifyIdentity:async()=>identity,validateRecord,store:guarded,wireVersion});
       let result;try{result=await g[route](null,input);}catch(e){if(e instanceof HttpError)throw e;reject(400);}
       return reply(200,result);
     }catch(e){

@@ -10,8 +10,9 @@ export async function accountKey({issuer,audience,subject}){
  require(typeof issuer==="string"&&issuer.startsWith("https://")&&typeof audience==="string"&&audience.length>0&&uuid(subject),"invalid identity namespace");
  return "account_"+await hash([issuer,audience,subject.toLowerCase()]);
 }
-export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate}){
+export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate,wireVersion=2}){
  require(typeof verifyIdentity==="function"&&typeof validate==="function"&&typeof outbox?.read==="function"&&typeof outbox?.compareAndSet==="function","missing adapter");
+ require([2,3].includes(wireVersion),"invalid wire version");
  let generation=0,current=null;
  function signOut(){generation++;current=null;}
  async function signIn(credential){
@@ -20,7 +21,8 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
   require(typeof credential==="string"&&credential.length>0&&credential.length<=8192,"invalid credential");
   const identity=await verifyIdentity(credential);live();
   require(uuid(identity?.subject),"unauthenticated");
-  const key=await accountKey({issuer,audience,subject:identity.subject});live();
+  const namespace=await accountKey({issuer,audience,subject:identity.subject});
+  const key=wireVersion===2?namespace:"archive_"+await hash([namespace,new URL(baseUrl).href,3]);live();
   let saved=await outbox.read(key);live();
   if(!saved){
    const id=deviceId();require(validId(id),"invalid device ID");
@@ -29,7 +31,7 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    saved=await outbox.read(key);live();
   }
   require(saved?.snapshot?.protocol===2,"invalid account snapshot");
-  const api=transport({baseUrl,token:async()=>credential,fetcher,allowLoopback});
+  const api=transport({baseUrl,token:async()=>credential,fetcher,allowLoopback,wireVersion});
   // Bound to exactly one authenticated subject and one credential. No arbitrary key
   // or API can be supplied by callers. On switch, all subsequent operations reject.
   const scoped={
