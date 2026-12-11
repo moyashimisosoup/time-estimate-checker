@@ -21,14 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve candidate lock (evaluation only)
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          fi
-          echo 'BEGIN_CANDIDATE_LOCK'
-          cat package-lock.json
-          echo 'END_CANDIDATE_LOCK'
+      - name: Require reviewed evaluation lock
+        run: test -s package-lock.json
       - name: Install locked evaluation SDK without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise actual SDK with synthetic HTTP
