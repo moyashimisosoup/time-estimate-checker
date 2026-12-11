@@ -49,8 +49,8 @@ export async function webIdentityVerifier({issuer,audience,jwks,now=()=>Date.now
 }
 // Server-side only: fixed same-origin JWKS endpoint, bounded cache and unknown-kid refresh.
 // No token is transmitted to the key endpoint. No stale-key fallback after expiry.
-export function rotatingIdentityVerifier({issuer,audience,jwksUrl,fetcher=globalThis.fetch,now=()=>Date.now()/1000,leeway=30,maxLifetime=3600,ttl=300,minRefresh=15}){
- const config={issuer,audience,now,leeway,maxLifetime};configuration(config);
+export function rotatingIdentityVerifier({issuer,audience,jwksUrl,fetcher=globalThis.fetch,now=()=>Date.now()/1000,leeway=30,maxLifetime=3600,ttl=300,minRefresh=15,includeExpiry=false}){
+ const config={issuer,audience,now,leeway,maxLifetime,includeExpiry};configuration(config);
  const url=secureURL(jwksUrl);
  ok(url.origin===secureURL(issuer).origin&&typeof fetcher==="function"&&Number.isInteger(ttl)&&ttl>=1&&ttl<=300&&Number.isInteger(minRefresh)&&minRefresh>=1&&minRefresh<=ttl,"invalid key refresh configuration");
  let cache=null,loading=null,lastAttempt=-Infinity;
