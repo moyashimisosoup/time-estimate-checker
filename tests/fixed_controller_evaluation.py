@@ -126,7 +126,7 @@ except w.ValidationError:
              patch.object(controller.tk, "Tk") as tk, \
              patch.object(controller.ui, "Setup") as setup, \
              patch.object(controller.install, "apply_prepared", side_effect=AssertionError("unexpected install")), \
-             patch.object(controller.install.online, "download", create=True, side_effect=AssertionError("unexpected network")):
+             patch.object(controller.install.signed, "download", side_effect=AssertionError("unexpected network")):
             assert controller.main(config, ["--launch"]) == 0
             assert calls == [44881]
             setup.assert_called_once()
