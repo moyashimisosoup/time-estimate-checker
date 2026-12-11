@@ -1,0 +1,53 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {generateKeyPairSync,sign} from "node:crypto";
+import {supabaseAuthAdapter} from "../sync/supabase-auth.mjs";
+const A="11111111-1111-4111-8111-111111111111",B="22222222-2222-4222-8222-222222222222",projectUrl="https://synthetic.supabase.co",issuer=projectUrl+"/auth/v1",now=2000000000;
+const pair=generateKeyPairSync("ec",{namedCurve:"P-256"}),jwk={...pair.publicKey.export({format:"jwk"}),alg:"ES256",kid:"test"};
+const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+const token=sub=>{const body=enc({alg:"ES256",kid:"test"})+"."+enc({iss:issuer,aud:"authenticated",sub,iat:now-1,exp:now+100});return body+"."+sign("sha256",Buffer.from(body),{key:pair.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");};
+function fixture(){
+ const map=new Map(),calls=[],providerCalls=[];let subject=A,user=A,failLogout=false,delay=null,options,epoch=0;
+ const sessionFence={rotate:()=>++epoch,isCurrent:e=>e===epoch};
+ const session=()=>({data:{session:{access_token:token(subject),refresh_token:"synthetic-refresh"}}});
+ const auth={
+  async signInWithOtp(x){calls.push(["otp",x]);return {data:{}};},
+  async verifyOtp(x){calls.push(["verify",x]);if(delay)await delay;return session();},
+  async refreshSession(){calls.push(["refresh"]);return session();},
+  async getUser(t){calls.push(["user",t]);return {data:{user:{id:user}}};},
+  async signOut(x){calls.push(["logout",x]);return {error:failLogout?Error("offline"):null};}
+ };
+ const outbox={read:async k=>structuredClone(map.get(k)??null),compareAndSet:async(k,v,s)=>{if((map.get(k)?.version??0)!==v)return false;map.set(k,structuredClone({version:v+1,snapshot:s}));return true;}};
+ const config={createClient:(url,key,o)=>{options=o;return {auth};},projectUrl,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox,archiveAdapter:{validate:()=>{}},sessionFence,now:()=>now,providerFetch:async(url,init)=>{providerCalls.push([url,init]);return new Response(JSON.stringify({keys:[jwk]}));},apiFetch:async()=>{throw Error("unexpected API");}};
+ return {config,adapter:supabaseAuthAdapter(config),map,calls,providerCalls,getOptions:()=>options,setSubject:s=>{subject=s;user=s;},setUser:s=>user=s,failLogout:()=>failLogout=true,delay:p=>delay=p};
+}
+test("SDK OTP contract, no signup or persisted session, same account refresh and local logout",async()=>{
+ const f=fixture(),a=f.adapter;
+ assert.deepEqual(f.getOptions().auth,{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false});
+ await assert.rejects(a.verifyCode("123456"),/request a code/);
+ await a.requestCode("synthetic@example.invalid");assert.deepEqual(f.calls[0],["otp",{email:"synthetic@example.invalid",options:{shouldCreateUser:false}}]);
+ const s=await a.verifyCode("123456");assert.equal(a.current(),s);
+ assert.equal(f.map.size,1);const s2=await a.refresh();assert.equal(a.current(),s2);assert.equal(f.map.size,1);
+ await assert.rejects(s.status(),/session changed/);
+ assert.equal(f.providerCalls.length,1);assert.equal(f.providerCalls[0][0],issuer+"/.well-known/jwks.json");
+ assert.throws(()=>f.getOptions().global.fetch("https://evil.invalid/auth/v1/token"),/rejected/);
+ assert.deepEqual(await a.signOut(),{local:true,providerRevoked:true});assert.equal(a.current(),null);
+ assert.deepEqual(f.calls.at(-1),["logout",{scope:"local"}]);
+ assert(!JSON.stringify([...f.map.values()]).includes("synthetic-refresh"));
+});
+test("refresh cannot switch account and provider user mismatch fails closed",async()=>{
+ const f=fixture(),a=f.adapter;await a.requestCode("synthetic@example.invalid");await a.verifyCode("123456");f.setSubject(B);
+ await assert.rejects(a.refresh(),/authentication operation failed/);assert.equal(a.current(),null);assert.equal(f.map.size,1);
+ await a.requestCode("synthetic@example.invalid");f.setUser(A);
+ await assert.rejects(a.verifyCode("123456"),/authentication operation failed/);assert.equal(a.current(),null);assert.equal(f.map.size,1);
+});
+test("signout cancels in-flight verification and reports remote logout failure",async()=>{
+ const f=fixture(),a=f.adapter;await a.requestCode("synthetic@example.invalid");let release;f.delay(new Promise(r=>release=r));
+ const pending=a.verifyCode("123456"),rejected=assert.rejects(pending,/authentication operation failed/);await Promise.resolve();
+ f.failLogout();const logout=a.signOut();assert.equal(a.current(),null);release();await rejected;
+ assert.deepEqual(await logout,{local:true,providerRevoked:false});assert.equal(f.map.size,0);
+});
+test("configuration refuses secret keys and non-provider domains",()=>{
+ const f=fixture();assert.throws(()=>supabaseAuthAdapter({...f.config,publishableKey:"sb_secret_private"}),/publishable key/);
+ assert.throws(()=>supabaseAuthAdapter({...f.config,projectUrl:"https://evil.invalid"}),/provider configuration/);
+});
