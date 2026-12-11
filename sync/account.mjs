@@ -70,6 +70,17 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
     live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");
     const r=await readReflection(await scoped.read(key));live();return r;
    },
+   // Explicit export of a reviewed receipt only; never write to live timer storage.
+   async exportReflectedPatch(){
+    live();require(wireVersion===3&&archiveAdapter,"archive reflection unavailable");
+    const saved=await scoped.read(key),r=await readReflection(saved);
+    require(r,"reflection review required");
+    const fresh=await prepareReflection({saved,key,adapter:archiveAdapter});
+    require(fresh.receipt.patchHash===r.receipt.patchHash,"received records changed; preview again");
+    const latest=await scoped.read(key);live();
+    require(latest.version===saved.version,"snapshot changed; preview again");
+    return structuredClone(fresh.patch);
+   },
    async sync(options={}){live();const r=await syncOnce({outbox:scoped,key,api:guarded,validate,maxPush:options.maxPush,pageSize:options.pageSize});live();return r;}
   };
   live();current=session;return session;

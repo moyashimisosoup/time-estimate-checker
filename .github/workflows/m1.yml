@@ -22,3 +22,6 @@ jobs:
 
       - name: Exercise timer and analysis UI in real Chrome
         run: python3 tests/outbox_browser.py app-browser.html
+
+      - name: Exercise account-scoped sync review UI in real Chrome
+        run: python3 tests/outbox_browser.py sync-review-browser.html

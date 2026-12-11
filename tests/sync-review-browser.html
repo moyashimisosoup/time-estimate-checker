@@ -1,0 +1,49 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Sync review browser evaluation</title><div id="panel"></div><script type="module">
+import {mountSyncReview} from "../sync/review-panel.mjs";
+import {accountController} from "../sync/account.mjs";
+import {archiveAdapter} from "../sync/archive.mjs";
+import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
+import {openOutbox} from "../sync/outbox.mjs";
+const check=(v,m)=>{if(!v)throw Error(m);};
+const A="11111111-1111-4111-8111-111111111111",B="22222222-2222-4222-8222-222222222222";
+try{
+ const html=await (await fetch("../index.html")).text();
+ const script=new DOMParser().parseFromString(html,"text/html").getElementById("core").textContent;
+ const core=Function(script+";return makeCore()")();
+ const adapter=archiveAdapter(core),store=archiveReferenceStore(core);
+ const verify=async t=>t==="A"?{subject:A}:t==="B"?{subject:B}:null;
+ const handler=archiveFetch({core,verifyIdentity:verify,archiveStore:store});
+ const db=await openOutbox(indexedDB,"tec-ui-"+crypto.randomUUID());
+ const controller=accountController({issuer:"https://evaluation.invalid",audience:"test",verifyIdentity:verify,outbox:db,baseUrl:"https://evaluation.invalid/",fetcher:(url,init)=>handler(new Request(url,init)),validate:adapter.validate,wireVersion:3,archiveAdapter:adapter});
+ const rec=core.transition(core.start("r","synthetic",60000,1000,"Asia/Tokyo",-540),"complete",61000);
+ const trial=core.makeTrial("r",60000,1000,{p50:60000,p80:90000,n:5,scope:"all"});
+ let source={schema_version:1,active:null,records:[rec],predictionTrials:[trial]},exported=null;
+ const before=JSON.stringify(source),root=document.querySelector("#panel");
+ const panel=mountSyncReview(root,{getSession:()=>controller.current(),readSource:()=>source,savePatch:text=>{exported=JSON.parse(text);}});
+ const btn=k=>root.querySelector('[data-action="'+k+'"]');
+ const status=()=>root.querySelector("[data-status]").textContent;
+ async function click(k){check(!btn(k).disabled,"disabled "+k);btn(k).click();for(let i=0;i<200&&btn("refresh").disabled;i++)await new Promise(r=>setTimeout(r,10));check(!btn("refresh").disabled,"operation timeout "+k);}
+ check(btn("migration").disabled,"signed out");
+ const a=await controller.signIn("A");panel.invalidate();
+ await click("migration");check(status().includes("追加 1件"),"migration preview");
+ check((await a.status()).pending===0,"preview did not stage");
+ await click("cancel");check(btn("confirm").disabled,"cancel");
+ await click("migration");await click("confirm");
+ check((await a.status()).pending===1&&store.pull(A).changes.length===0,"consent stages only");
+ check(JSON.stringify(source)===before,"source preserved");
+ await click("sync");check(store.pull(A).changes.length===1,"explicit send");
+ source={schema_version:1,active:null,records:[],predictionTrials:[]};
+ await click("reflection");check(status().includes("追加候補 1件"),"reflection preview");
+ await click("confirm");await click("export");
+ check(exported.records.length===1&&exported.predictionTrials.length===1&&source.records.length===0,"additive patch");
+ const plan=core.archivePlan(exported,source,[]);check(plan.add.length===1&&plan.trialAdd.length===1,"real importer compatible");
+ await click("reflection");await controller.signIn("B");panel.invalidate();check(btn("confirm").disabled,"account switch invalidates consent");
+ exported=null;await click("export");check(exported===null,"other account cannot export");
+ await controller.signIn("A");panel.invalidate();await click("export");check(exported?.records.length===1,"review receipt recovered");
+ const again=controller.current(),edited={...rec,title:"corrected"};
+ await again.enqueue({...adapter.preview({schema_version:1,active:null,records:[rec],predictionTrials:[trial]}).units[0],record:edited},"new-edit");
+ exported=null;await click("export");check(exported===null,"pending edit blocks stale receipt export");
+ panel.dispose();db.close();
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script></html>

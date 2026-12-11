@@ -8,7 +8,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         result.put(self.rfile.read(int(self.headers["Content-Length"])).decode())
         self.send_response(204);self.end_headers()
 page=sys.argv[1] if len(sys.argv)>1 else 'outbox-browser.html'
-assert page in ('outbox-browser.html','analysis-browser.html','app-browser.html')
+assert page in ('outbox-browser.html','analysis-browser.html','app-browser.html','sync-review-browser.html')
 root=pathlib.Path(__file__).resolve().parents[1]
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),lambda *a,**kw:Handler(*a,directory=str(root),**kw))
 threading.Thread(target=server.serve_forever,daemon=True).start()
