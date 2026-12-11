@@ -474,6 +474,32 @@ function readLiveSyncSource(){
  restoreCurrent();
  return JSON.parse(JSON.stringify(snapshot));
 }
+// Only an explicit, already journaled server choice may enter this bridge.
+// Validate again under the same writer lock; never change the running timer.
+async function applyReviewedServerVersion(item,expected,assertCurrent){
+ if(!coordinatedWriter||writerBusy||typeof assertCurrent!=="function")throw Error("保存処理中です。もう一度確認してください。");
+ let applied=false;
+ withWriter(()=>{
+  assertCurrent();
+  const source=readLiveSyncSource();
+  if(JSON.stringify(source)!==JSON.stringify(expected))throw Error("記録が変わりました。再確認してください。");
+  const a=item.before,b=item.after,id=item.recordId;
+  if(!a||!b||a.id!==id||b.id!==id||a.record.id!==id||b.record.id!==id||source.active?.id===id)throw Error("記録の対応を確認してください。");
+  const prior=source.records.find(r=>r.id===id),trial=source.predictionTrials.find(t=>t.recordId===id)??null;
+  const equal=(x,y)=>{const stable=v=>v===null||typeof v!=="object"?JSON.stringify(v):Array.isArray(v)?"["+v.map(stable).join(",")+"]":"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}";return stable(x)===stable(y);};
+  if(!prior||!equal(prior,a.record)||!equal(trial,a.trial)||trial&&!equal(trial,b.trial))throw Error("元の記録や固定予測が変わりました。");
+  const mutable=new Set(["title","endAt","wall","active","paused","analysisExcluded","events","corrections"]);
+  const fixed=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!mutable.has(k)));
+  if(!equal(fixed(prior),fixed(b.record))||!equal(prior.events.filter(e=>e.type!=="complete"),b.record.events.filter(e=>e.type!=="complete")))throw Error("当初の計測情報が異なります。");
+  if(b.trial&&(b.trial.recordId!==id||b.trial.at!==b.record.startAt||b.trial.estimateMs!==b.record.initialEstimateMs))throw Error("予測記録の対応を確認してください。");
+  const next={...state,records:state.records.map(r=>r.id===id?b.record:r),predictionTrials:trial||!b.trial?source.predictionTrials:[...source.predictionTrials,b.trial]};
+  if(next.predictionTrials.length>10000)throw Error("予測記録の上限を超えます。");
+  C.archivePlan({...next,active:null},{schema_version:1,active:null,records:[]},[]);
+  assertCurrent();if(!save(next))throw Error("保存できませんでした。");
+  applied=true;if(last?.id===id)last=b.record;render();
+ });
+ await writerIdle();if(!applied)throw Error("反映できませんでした。再確認してください。");
+}
 function portableArchive(){
  const source=readLiveSyncSource(),records=new Map(source.records.map(r=>[r.id,r]));
  const trials=source.predictionTrials.filter(t=>{const r=records.get(t.recordId);return r&&r.startAt===t.at&&r.initialEstimateMs===t.estimateMs;});
@@ -502,7 +528,7 @@ function connectLiveSyncReview(mount,getSession){
  if(liveReview)throw Error("同期画面は接続済みです。");
  root.hidden=false;
  try{
-  const panel=mount(root,{getSession,readSource:readLiveSyncSource,savePatch:text=>{
+  const panel=mount(root,{getSession,readSource:readLiveSyncSource,applyServerVersion:applyReviewedServerVersion,savePatch:text=>{
    const payload=JSON.parse(text);
    C.archivePlan(payload,{schema_version:1,active:null,records:[]},[]);
    if(new TextEncoder().encode(text).length>10*1024*1024)throw Error("取り込み上限を超えています。");

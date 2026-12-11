@@ -4,6 +4,7 @@ import {accountController} from "../sync/account.mjs";
 import {archiveAdapter} from "../sync/archive.mjs";
 import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
 import {openOutbox} from "../sync/outbox.mjs";
+import {makeOperation} from "../sync/protocol.mjs";
 const check=(v,m)=>{if(!v)throw Error(m);};
 const key="time-estimate-checker.v1",A="11111111-1111-4111-8111-111111111111";
 try{
@@ -44,6 +45,19 @@ try{
  check(!$("restoreApply").disabled,"existing import requires confirmation");
  $("restoreApply").click();await w.writerIdle();
  const after=JSON.parse(localStorage.getItem(key));check(after.records.length===2&&JSON.stringify(after.active)===JSON.stringify(JSON.parse(before).active),"received record added, active timer preserved");
+ // Another device corrects a completed record, while the local timer keeps running.
+ const old=after.records.find(r=>r.id==="received"),corrected=core.revise(old,{title:"server corrected",endAt:old.endAt,analysisExcluded:false},62000);
+ const u={archiveVersion:1,id:old.id,status:"completed",record:corrected,trial:null};
+ await store.push(A,await makeOperation({deviceId:"other",opId:"edit",baseRevision:1,record:u},adapter.validate));
+ await click("sync");await click("conflict");
+ const serverChoice=root.querySelector('[data-conflict][value="server"]');check(!!serverChoice,"conflict visible");serverChoice.click();await click("confirm");
+ check(localStorage.getItem(key)===JSON.stringify(after),"server retention does not replace local");
+ await click("adoption");check(root.textContent.includes("server corrected")&&btn("confirm").disabled,"second review without default");
+ root.querySelector('[data-conflict][value="adopt"]').click();await click("confirm");
+ const adopted=JSON.parse(localStorage.getItem(key));
+ check(adopted.records.find(r=>r.id==="received").title==="server corrected"&&JSON.stringify(adopted.active)===JSON.stringify(after.active),"explicit live replacement preserves active");
+ check((await a.conflictRecovery()).entries[0].payload.live.record.title===old.title,"old full version retained");
+ await click("adoption");check(root.textContent.includes("反映候補 0件"),"idempotent adoption");
  controller.signOut();panel.invalidate();check(btn("sync").disabled,"signed out");panel.dispose();check(root.hidden&&$("syncConnectionNote").textContent.includes("未接続"),"disconnected");
  check(d.documentElement.scrollWidth<=frame.clientWidth+2,"mobile no overflow");
  db.close();localStorage.removeItem(key);

@@ -74,3 +74,32 @@ export async function readConflictRecovery(saved){
  for(const j of journal)ok(j.schema===1&&await hash(j.payload)===j.digest,"recovery journal integrity");
  return {schema_version:1,kind:"tec-conflict-recovery",entries:journal};
 }
+
+// A second, independent confirmation is required before replacing any live record.
+// Only a previously preserved server-retention decision can supply a candidate.
+export async function prepareServerAdoption({source,saved,key,adapter}){
+ ok(typeof key==="string"&&key.startsWith("archive_")&&saved?.snapshot?.protocol===2&&Number.isSafeInteger(saved.version)&&saved.version>0,"archive account required");
+ const s=copy(source),state=copy(saved.snapshot);ok(bytes(s)<=10000000,"source too large");
+ const units=new Map(adapter.preview(s).units.map(u=>[u.id,u]));
+ const journal=(await readConflictRecovery(saved)).entries,ack=new Map();
+ for(const e of state.acknowledged){await checkEntry(e,adapter);ok(!ack.has(e.recordId),"duplicate acknowledged version");ack.set(e.recordId,e);}
+ const blocked=new Set([...state.pending,...state.conflicts].map(x=>x.recordId)),seen=new Set(),candidates=[];
+ for(const j of journal.slice().reverse()){
+  const p=j.payload,id=p.recordId,local=units.get(id),remote=ack.get(id);
+  if(seen.has(id)||p.choice!=="server"||blocked.has(id)||!local||!remote||!p.live||same(local,remote.record))continue;
+  if(!same(local,p.live)||!same(remote,p.remote)||!compatible(remote.record,local))continue;
+  adapter.validate(local);adapter.validate(remote.record);
+  if(await hash(local)!==p.localHash||remote.hash!==p.remoteHash)continue;
+  seen.add(id);candidates.push({recordId:id,digest:j.digest,before:local,after:remote.record});
+  if(candidates.length>=50)break;
+ }
+ const plan={key,version:saved.version,sourceHash:await hash(s),candidates};
+ return {plan,summary:{confirmation:await hash(plan),candidates:candidates.map(c=>({recordId:c.recordId,local:brief(c.before),remote:brief(c.after)}))}};
+}
+export async function confirmServerAdoption({source,saved,key,adapter,prepared,confirmation,recordId}){
+ ok(prepared?.summary?.confirmation===confirmation&&typeof confirmation==="string","adoption preview required");
+ const fresh=await prepareServerAdoption({source,saved,key,adapter});
+ ok(fresh.summary.confirmation===confirmation,"source or queue changed; preview again");
+ const item=fresh.plan.candidates.find(c=>c.recordId===recordId);ok(item,"unreviewed adoption");
+ return copy(item);
+}
