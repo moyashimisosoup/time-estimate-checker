@@ -1,0 +1,40 @@
+name: Supabase SDK isolated evaluation
+on:
+  pull_request:
+    paths:
+      - 'evaluation/supabase/**'
+      - 'sync/supabase-auth.mjs'
+      - '.github/workflows/supabase-sdk-evaluation.yml'
+permissions:
+  contents: read
+jobs:
+  sdk-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: evaluation/supabase
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve candidate lock (evaluation only)
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+          echo 'BEGIN_CANDIDATE_LOCK'
+          cat package-lock.json
+          echo 'END_CANDIDATE_LOCK'
+      - name: Install locked evaluation SDK without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise actual SDK with synthetic HTTP
+        run: node probe.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supabase-sdk-candidate-lock
+          path: evaluation/supabase/package-lock.json
+          retention-days: 7

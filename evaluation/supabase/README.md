@@ -1,0 +1,3 @@
+# Real Supabase SDK isolated probe
+
+This branch evaluates the exact top-level package @supabase/supabase-js 2.120.0 (MIT package metadata, https://www.npmjs.com/package/@supabase/supabase-js). The test intercepts all provider HTTP and uses ephemeral ES256 signing, synthetic user/OTP/refresh, and memory outbox. No real account or credentials are used. CI may generate a candidate dependency lock for review; until a reviewed lock is committed, this is not reproducible or a production adoption. Lifecycle scripts are disabled, checkout credentials are not persisted, workflow permission is read-only. No production bundle, CDN, Pages, or deployment. Do not merge an unreviewed candidate lock or interpret the probe as real provider connectivity.
