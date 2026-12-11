@@ -280,7 +280,27 @@ const C=makeCore(),$=id=>document.getElementById(id),key="time-estimate-checker.
 let state=C.empty(),raw=null,blocked=false,selection=null,last=null;
 function warn(s){$("message").textContent=s;}
 try{raw=localStorage.getItem(key);if(raw){const parsed=JSON.parse(raw);if(parsed.schema_version!==1||!Array.isArray(parsed.records)||!("active" in parsed))throw Error("invalid storage");state=parsed;}}catch(e){blocked=true;warn("記録の読込みができません。保存領域を確認してください。");}
-function save(next){if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
+// Every cooperating browser writer uses the same origin-scoped lock. The isolated
+// Windows host already enforces a single process; older browsers retain offline
+// local-only operation, never a claim of atomic multi-tab sync.
+const writerLockName="time-estimate-checker.v1.writer";
+const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!!window.chrome?.webview;
+const coordinatedWriter=!isolatedDesktop&&typeof navigator.locks?.request==="function";
+let writerBusy=false,writerHeld=false,writerPending=Promise.resolve();
+function writerIdle(){return writerPending;}
+function withWriter(action){
+ if(writerBusy){warn("保存処理中です。もう一度操作してください。");return;}
+ writerBusy=true;
+ const perform=()=>{writerHeld=true;try{return action();}finally{writerHeld=false;}};
+ if(!coordinatedWriter){try{perform();}finally{writerBusy=false;}return;}
+ try{
+  writerPending=navigator.locks.request(writerLockName,{mode:"exclusive",ifAvailable:true},lock=>{
+   if(!lock){warn("別の画面で保存処理中です。もう一度操作してください。");return;}
+   perform();
+  }).catch(()=>warn("保存処理を開始できませんでした。もう一度操作してください。")).finally(()=>{writerBusy=false;});
+ }catch{writerBusy=false;warn("保存処理を開始できませんでした。もう一度操作してください。");}
+}
+function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
 window.addEventListener("storage",e=>{if(e.key!==key&&e.key!==null)return;try{if(localStorage.getItem(key)===raw)return;}catch{}blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");});
 const pad=n=>String(n).padStart(2,"0");
 function localInput(ms){const d=new Date(ms);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());}
@@ -307,9 +327,9 @@ document.addEventListener("click",e=>{if(!$("estimateBubble").hidden&&!$("estima
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("estimateBubble").hidden){e.preventDefault();closeBubble(true);}});
 function begin(){if(state.active)return;const now=Date.now();let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
 const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());if(save({...state,active})){last=null;render();}}
-$("form").addEventListener("submit",e=>{e.preventDefault();begin();});
+$("form").addEventListener("submit",e=>{e.preventDefault();withWriter(begin);});
 function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;document.body.classList.remove("mini");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}render();}}catch(e){warn(e.message);}}
-$("pause").onclick=()=>act(state.active?.status==="paused"?"resume":"pause");$("finish").onclick=()=>act("complete");
+$("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
 $("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
 $("again").onclick=()=>{last=null;$("title").value="";selection=null;selectionSummary();closeBubble();render();$("title").focus();};
 function setHistory(open){closeBubble();closePeriod();$("historyPanel").hidden=!open;document.body.classList.toggle("history-open",open);$("historyToggle").setAttribute("aria-expanded",String(open));$("historyToggle").textContent=open?"タイマー":"履歴・分析";$("activeNotice").hidden=!state.active;if(open){renderHistory();$("analysisHeading").focus({preventScroll:true});}else $("historyToggle").focus({preventScroll:true});window.scrollTo(0,0);}
@@ -323,7 +343,7 @@ document.addEventListener("click",e=>{if(!$("periodOptions").hidden&&!$("periodW
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("periodOptions").hidden){e.preventDefault();closePeriod(true);}});
 $("periodWrap").addEventListener("focusout",e=>{if(e.relatedTarget&&!$("periodWrap").contains(e.relatedTarget))closePeriod();});
 $("retroToggle").onclick=()=>{const p=$("retroPanel");p.hidden=!p.hidden;$("retroToggle").setAttribute("aria-expanded",String(!p.hidden));if(!p.hidden){$("retroStart").value=localInput(Date.now()-30*60000);$("retroEnd").value=localInput(Date.now());$("retroError").textContent="";}};
-$("retroSave").onclick=()=>{try{const now=Date.now(),start=new Date($("retroStart").value).getTime(),end=new Date($("retroEnd").value).getTime(),id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const rec=C.retrospective(id,$("retroTitle").value,start,end,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(start).getTimezoneOffset(),now);if(save({...state,records:[rec,...state.records]})){$("retroPanel").hidden=true;$("retroToggle").setAttribute("aria-expanded","false");$("retroTitle").value="";renderHistory();}}catch(e){$("retroError").textContent=e.message;}};
+$("retroSave").onclick=()=>withWriter(()=>{try{const now=Date.now(),start=new Date($("retroStart").value).getTime(),end=new Date($("retroEnd").value).getTime(),id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const rec=C.retrospective(id,$("retroTitle").value,start,end,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(start).getTimezoneOffset(),now);if(save({...state,records:[rec,...state.records]})){$("retroPanel").hidden=true;$("retroToggle").setAttribute("aria-expanded","false");$("retroTitle").value="";renderHistory();}}catch(e){$("retroError").textContent=e.message;}});
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||matchMedia("(prefers-reduced-motion: reduce)").matches)return;b.classList.remove("bounce");void b.offsetWidth;b.classList.add("bounce");});
 
 function tick(){const a=state.active;if(!a)return;const v=C.elapsed(a,Date.now()),left=a.initialEstimateMs===null?null:a.initialEstimateMs-v.wall;
@@ -344,7 +364,7 @@ for(const f of [0,.25,.5,.75,1]){const v=limit*f;s.append(svgNode("line",{x1:lef
 const t=plot("trendChart","日別の実績／見積（%）。"+d.trend.map(p=>p.date+" "+ratioText(p.ratio)+" "+p.n+"件").join("、")),max=neatMax(Math.max(1,...d.trend.map(p=>p.ratio))),dates=d.trend.map(p=>Date.parse(p.date+"T00:00:00Z")),span=dates.at(-1)-dates[0],tx=i=>span===0?(left+right)/2:left+(dates[i]-dates[0])*(right-left)/span,ty=v=>bottom-v*(bottom-top)/max;
 for(const v of [0,max/2,max]){t.append(svgNode("line",{x1:left,y1:ty(v),x2:right,y2:ty(v),class:"axis"}),svgNode("text",{x:left-6,y:ty(v)+3,"text-anchor":"end"},ratioText(v)));}t.append(svgNode("line",{x1:left,y1:ty(1),x2:right,y2:ty(1),class:"ref"}));for(let i=0;i<d.trend.length;i++){const p=d.trend[i],dot=svgNode("circle",{cx:tx(i),cy:ty(p.ratio),r:4,class:"dot"});dot.append(svgNode("title",{},p.date+" "+ratioText(p.ratio)+"（"+p.n+"件）"));t.append(dot);if(i===0||i===d.trend.length-1)t.append(svgNode("text",{x:tx(i),y:bottom+15,"text-anchor":"middle"},p.date.slice(5).replace("-","/")));}t.append(svgNode("text",{x:right,y:202,"text-anchor":"end"},"記録日ごとの中央値・日付間隔に比例")); }
 function renderGroup(id,rows){const box=$(id);box.replaceChildren();if(!rows.length){box.append(node("p","対象記録がありません。","history-note"));return;}const max=Math.max(2,...rows.map(r=>r.ratio));for(const r of rows.slice(0,12)){const a=node("div",null,"analysis-row"),row=node("div",null,"row split"),bar=node("div",null,"bar"),fill=node("span");row.append(node("span",r.name+"（"+r.n+"件"+(r.n<5?"・少数":"")+"）","group-name"),node("span",ratioText(r.ratio),"ratio-label"));bar.style.setProperty("--ref-pos",100/max+"%");fill.style.width=Math.min(100,r.ratio/max*100)+"%";fill.classList.toggle("late-bar",r.ratio>1);bar.append(fill);a.append(row,bar);box.append(a);}if(rows.length>12)box.append(node("small","ほか"+(rows.length-12)+"分類（全記録は出力可能）"));}
-function makeEdit(r,li,btn){const p=node("div",null,"record-edit");p.hidden=true;const name=node("input");name.value=r.title||"";name.maxLength=200;name.setAttribute("aria-label","訂正後の作業名");const end=node("input");end.type="datetime-local";end.value=localInput(r.endAt);end.setAttribute("aria-label","訂正後の終了日時");const initialEnd=end.value;const lab=node("label","分析対象から外す（記録は保持）");const check=node("input");check.type="checkbox";check.checked=!!r.analysisExcluded;check.style.cssText="width:auto;min-height:0;margin:0 8px 0 0";lab.prepend(check);const err=node("p",null,"history-note");err.setAttribute("role","status");const saveBtn=node("button","保存","primary");saveBtn.type="button";saveBtn.onclick=()=>{try{const revised=C.revise(r,{title:name.value,endAt:end.value===initialEnd?r.endAt:new Date(end.value).getTime(),analysisExcluded:check.checked},Date.now());if(save({...state,records:state.records.map(x=>x.id===r.id?revised:x)})){if(last?.id===r.id)last=revised;render();}}catch(e){err.textContent=e.message;}};p.append(node("label","作業名"),name,node("label","終了日時（止め忘れなど）"),end,lab,node("p","当初見積もりは変更しません。訂正前の値もJSONに保存します。","history-note"),saveBtn,err);btn.onclick=()=>{p.hidden=!p.hidden;btn.setAttribute("aria-expanded",String(!p.hidden));if(!p.hidden)name.focus();};li.append(p);}
+function makeEdit(r,li,btn){const p=node("div",null,"record-edit");p.hidden=true;const name=node("input");name.value=r.title||"";name.maxLength=200;name.setAttribute("aria-label","訂正後の作業名");const end=node("input");end.type="datetime-local";end.value=localInput(r.endAt);end.setAttribute("aria-label","訂正後の終了日時");const initialEnd=end.value;const lab=node("label","分析対象から外す（記録は保持）");const check=node("input");check.type="checkbox";check.checked=!!r.analysisExcluded;check.style.cssText="width:auto;min-height:0;margin:0 8px 0 0";lab.prepend(check);const err=node("p",null,"history-note");err.setAttribute("role","status");const saveBtn=node("button","保存","primary");saveBtn.type="button";saveBtn.onclick=()=>withWriter(()=>{try{const revised=C.revise(r,{title:name.value,endAt:end.value===initialEnd?r.endAt:new Date(end.value).getTime(),analysisExcluded:check.checked},Date.now());if(save({...state,records:state.records.map(x=>x.id===r.id?revised:x)})){if(last?.id===r.id)last=revised;render();}}catch(e){err.textContent=e.message;}});p.append(node("label","作業名"),name,node("label","終了日時（止め忘れなど）"),end,lab,node("p","当初見積もりは変更しません。訂正前の値もJSONに保存します。","history-note"),saveBtn,err);btn.onclick=()=>{p.hidden=!p.hidden;btn.setAttribute("aria-expanded",String(!p.hidden));if(!p.hidden)name.focus();};li.append(p);}
 function insightMetric(label,value,note){const cell=node("div",null,"metric");cell.append(node("small",label),node("strong",value));if(note)cell.append(node("small",note));return cell;}
 function insightRow(label,value,note){const row=node("div",null,"insight-compare-row"),name=node("span",label);if(note)name.append(node("small",note));row.append(name,node("strong",value));return row;}
 function renderHints(records){
@@ -405,7 +425,7 @@ function renderTrialSummary(){const out=$("trialSummary"),data=readTrials();out.
 
 function renderPrediction(){const value=Number($("predictMinutes").value),e=value*60000,p=C.trialPrediction(state.records,$("predictTitle").value,e,Date.now()),out=$("predictionOutput");$("trialStart").disabled=!!state.active||blocked||p.p50===null||!Number.isInteger(value)||value<1||value>10080;renderTrialSummary();out.replaceChildren();if(p.p50===null){out.append(node("p",!Number.isFinite(e)||e<=0||e>604800000?"1〜10080分の見積もりを入力してください。":"対象記録が5件に達すると試算できます（現在"+p.n+"件）。","history-note"));}else{for(const [label,v] of [["通常の目安（中央値）",p.p50],["余裕を持つ目安（80%点）",p.p80]]){const cell=node("div",null,"metric");cell.append(node("small",label),node("strong",resultTime(v)));out.append(cell);}out.append(node("p",(p.scope==="task"?"同じ作業名":"全体")+"の"+p.n+"件から試算。5件は表示開始の暫定基準です。","history-note"));}if(backtestRecords!==state.records){backtestCache=C.backtest(state.records);backtestRecords=state.records;}const b=backtestCache,bt=$("backtestOutput");bt.replaceChildren();if(!b.n){bt.append(node("p","検証に必要な過去の記録が不足しています。訂正済み記録は検証に使用しません。","history-note"));return;}const group=node("div",null,"backtest-rows"),max=Math.max(1,b.baseMAE,b.globalMAE,b.modelMAE,b.bandMAE);for(const [name,val,cls] of [["自分の見積もり",b.baseMAE,"base"],["全体の補正",b.globalMAE,""],["同じ作業を優先する補正",b.modelMAE,"adaptive"],["見積もりの長さを優先",b.bandMAE,""]]){const a=node("div",null,"analysis-row"),row=node("div",null,"row split"),bar=node("div",null,"bar"),fill=node("span",null,cls);row.append(node("span",name),node("strong",mins(val)));fill.style.width=val/max*100+"%";bar.append(fill);a.append(row,bar);group.append(a);}bt.append(node("p","平均絶対誤差（小さいほど実績に近い）","card-kicker"),group,insightRow("補正後の平均誤差",(b.bias>0?"+":"")+mins(b.bias)),insightRow("80%点以内",ratioText(b.coverage)),insightRow("80%点の損失",mins(b.p80Loss),"全体補正 "+mins(b.globalP80Loss)+" · 小さいほど良い"),insightRow("長さ別補正の80%点以内",ratioText(b.bandCoverage),"80%点の損失 "+mins(b.bandP80Loss)+" · 同じ長さ区分 "+b.bandN+"/"+b.n+"件"),node("p","共通検証 "+b.n+"件（同じ作業を利用 "+b.taskN+"件）。開始時点より前の完了記録だけで試算。訂正済み記録は除外、直近最大300対象。"+(b.n<10?"少数のため参考値。":"過去の検証であり将来の改善を保証しません。"),"history-note"));}
 $("predictTitle").addEventListener("input",renderPrediction);$("predictMinutes").addEventListener("input",renderPrediction);
-$("trialStart").onclick=()=>{
+$("trialStart").onclick=()=>withWriter(()=>{
  const status=$("trialStatus");status.textContent="";
  if(state.active||blocked){status.textContent="計測中または保存できない状態です。";return;}
  const minutes=Number($("predictMinutes").value),title=$("predictTitle").value.trim().slice(0,200),now=Date.now();
@@ -419,7 +439,7 @@ $("trialStart").onclick=()=>{
    if(!save({...state,active,predictionTrials:[...data.trials,t]})){status.textContent="計測を開始できませんでした。通常のタイマーからも開始できます。";return;}
    last=null;$("title").value=title;selection={kind:"duration",value:minutes};selectionSummary();setHistory(false);render();
  }catch(err){status.textContent="予測を記録して開始できませんでした。保存状態を確認してください。";}
-};
+});
 $("trialExport").onclick=()=>{const data=readTrials();if(!data.error)download("time-estimate-prediction-trials.json",JSON.stringify({schema_version:1,trials:data.trials},null,2),"application/json");};
 function disclosure(button,panel){$(button).onclick=()=>{const open=$(panel).hidden;$(panel).hidden=!open;$(button).setAttribute("aria-expanded",String(open));};}
 disclosure("aiExportToggle","aiExportPanel");disclosure("restoreToggle","restorePanel");
@@ -437,16 +457,17 @@ function restorePreview(payload,data,plan,changed=false){
 }
 function restoreFailed(e){pendingImport=null;$("restoreApply").disabled=true;$("restoreStatus").textContent=e.message+" ファイルを選び直すと再確認できます。";$("restoreFile").value="";}
 $("restoreFile").onchange=async()=>{pendingImport=null;$("restoreApply").disabled=true;$("restoreStatus").textContent="";const file=$("restoreFile").files?.[0];if(!file)return;try{if(file.size>10*1024*1024)throw Error("10MB以内のJSONを選んでください。");const payload=JSON.parse(await file.text());if($("restoreFile").files?.[0]!==file)return;restoreCurrent();const data=readTrials();const plan=restorePlan(payload,data);restorePreview(payload,data,plan);}catch(e){if($("restoreFile").files?.[0]===file)restoreFailed(e);}};
-$("restoreApply").onclick=()=>{if(!pendingImport)return;try{restoreCurrent();const {payload,raw:previewRaw,fingerprint}=pendingImport;const data=readTrials();const plan=restorePlan(payload,data);
+$("restoreApply").onclick=()=>withWriter(()=>{if(!pendingImport)return;try{restoreCurrent();const {payload,raw:previewRaw,fingerprint}=pendingImport;const data=readTrials();const plan=restorePlan(payload,data);
  if(previewRaw!==raw||fingerprint!==restoreFingerprint(data)){restorePreview(payload,data,plan,true);return;}
  if(!plan.add.length&&!plan.trialAdd.length){restorePreview(payload,data,plan);return;}
  if(state.records.length+plan.add.length>10000)throw Error("完了記録が10000件を超えます。");
  if(data.trials.length+plan.trialAdd.length>10000)throw Error("予測記録が10000件を超えます。");
- if(save({...state,records:[...state.records,...plan.add],...(data.error||data.damaged?{}:{predictionTrials:[...data.trials,...plan.trialAdd]})})){pendingImport=null;$("restoreApply").disabled=true;$("restoreFile").value="";$("restoreStatus").textContent=plan.add.length+"件、予測 "+plan.trialAdd.length+"件を追加しました。競合・同一記録は変更していません。";renderHistory();}else if(blocked)restoreFailed(Error("保存状態が変わりました。再読み込みして確認してください。"));else $("restoreStatus").textContent="保存できませんでした。記録は変更していません。保存領域を確認し、もう一度追加してください。";}catch(e){restoreFailed(e);}};
+ if(save({...state,records:[...state.records,...plan.add],...(data.error||data.damaged?{}:{predictionTrials:[...data.trials,...plan.trialAdd]})})){pendingImport=null;$("restoreApply").disabled=true;$("restoreFile").value="";$("restoreStatus").textContent=plan.add.length+"件、予測 "+plan.trialAdd.length+"件を追加しました。競合・同一記録は変更していません。";renderHistory();}else if(blocked)restoreFailed(Error("保存状態が変わりました。再読み込みして確認してください。"));else $("restoreStatus").textContent="保存できませんでした。記録は変更していません。保存領域を確認し、もう一度追加してください。";}catch(e){restoreFailed(e);}});
 // Desktop host only: read-only, restorable snapshot before requesting a managed update.
 function prepareUpdateBackup(){
  const fail=reason=>({ok:false,reason});
  try{
+   if(writerBusy)return fail("記録の保存処理が終わってから更新してください。");
    if(blocked||localStorage.getItem(key)!==raw)return fail("保存状態が変わりました。再読み込みしてください。");
    if(state.active)return fail("計測を完了してから更新してください。");
    if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport))return fail("編集中の記録・取り込みを完了するか閉じてください。");

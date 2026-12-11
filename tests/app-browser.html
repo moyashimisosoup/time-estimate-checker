@@ -7,12 +7,22 @@ try{
  localStorage.removeItem(key);
  let w=await open(),d=w.document,$=id=>d.getElementById(id);
  check(!$("setup").hidden&&$("historyPanel").hidden,"initial screen");
- $("title").value="synthetic browser";$("estimateToggle").click();d.querySelector("[data-min='5']").click();$("form").requestSubmit();
+ $("title").value="synthetic browser";$("estimateToggle").click();d.querySelector("[data-min='5']").click();$("form").requestSubmit();await w.writerIdle();
  check(!$("running").hidden,"start");
- $("pause").click();await delay(50);check($("pause").textContent==="再開","pause");
+ $("pause").click();await w.writerIdle();await delay(50);check($("pause").textContent==="再開","pause");
  w=await open();d=w.document;
  check(!$("running").hidden&&$("pause").textContent==="再開","reload paused");
- $("pause").click();$("finish").click();
+ $("pause").click();await w.writerIdle();$("finish").click();await w.writerIdle();
+ // Both documents use the same real Web Locks name. Holding the lock must
+ // reject a concurrent action without altering the existing completed record.
+ const beforeLock=localStorage.getItem(key);
+ let release,held;const gate=new Promise(r=>release=r),ready=new Promise(r=>held=r);
+ const lockTask=navigator.locks.request("time-estimate-checker.v1.writer",async()=>{held();await gate;});
+ await ready;
+ try{
+   $("title").value="blocked fixture";$("form").requestSubmit();await w.writerIdle();
+   check(localStorage.getItem(key)===beforeLock,"held lock prevents write");
+ }finally{release();await lockTask;}
  const state=JSON.parse(localStorage.getItem(key));check(state.records.length===1&&state.active===null&&state.records[0].initialEstimateMs===300000,"complete saved");
  check(!$("result").hidden&&d.querySelectorAll(".result-line").length===2&&d.querySelector(".result-breakdown"),"result chart");
  $("again").click();check(!$("setup").hidden,"next");
@@ -35,22 +45,36 @@ try{
  // A same-document correction/addition after preview must require another explicit confirmation.
  $("retroToggle").click();$("retroTitle").value="synthetic retrospective";
  const localInput=t=>{const date=new Date(t);return new Date(t-date.getTimezoneOffset()*60000).toISOString().slice(0,16);};
- $("retroStart").value=localInput(Date.now()-3600000);$("retroEnd").value=localInput(Date.now()-1800000);$("retroSave").click();
+ $("retroStart").value=localInput(Date.now()-3600000);$("retroEnd").value=localInput(Date.now()-1800000);$("retroSave").click();await w.writerIdle();
  check(JSON.parse(localStorage.getItem(key)).records.length===11,"same-tab addition");
- $("restoreApply").click();check(JSON.parse(localStorage.getItem(key)).records.length===11&&$("restoreStatus").textContent.includes("記録が変わりました"),"changed source requires new review");
+ $("restoreApply").click();await w.writerIdle();check(JSON.parse(localStorage.getItem(key)).records.length===11&&$("restoreStatus").textContent.includes("記録が変わりました"),"changed source requires new review");
  // Legacy sidecar changes do not alter raw timer storage but do alter the reviewed archive.
  const trial=w.makeCore().makeTrial("orphan-fixture",60000,now,{p50:60000,p80:90000,n:5,scope:"all"});
  const sidecar="time-estimate-checker.prediction-trial.v1.orphan-fixture";
- w.localStorage.setItem(sidecar,JSON.stringify(trial));$("restoreApply").click();
+ w.localStorage.setItem(sidecar,JSON.stringify(trial));$("restoreApply").click();await w.writerIdle();
  check(JSON.parse(localStorage.getItem(key)).records.length===11&&$("restoreStatus").textContent.includes("記録が変わりました"),"sidecar change requires new review");
- $("restoreApply").click();const imported=JSON.parse(localStorage.getItem(key));
+ $("restoreApply").click();await w.writerIdle();const imported=JSON.parse(localStorage.getItem(key));
  check(imported.records.length===12&&imported.predictionTrials.some(t=>t.recordId==="orphan-fixture"),"restore commit and sidecar preservation: "+$("restoreStatus").textContent);
  w.localStorage.removeItem(sidecar);
  check(d.documentElement.scrollWidth<=frame.clientWidth+2,"mobile horizontal overflow");
  frame.style.width="1050px";await delay(100);check(d.documentElement.scrollWidth<=frame.clientWidth+2,"desktop horizontal overflow");
  $("closeHistory").click();check($("historyPanel").hidden,"back");
- const retained=w.localStorage.getItem(key);w.dispatchEvent(new w.StorageEvent("storage",{key,newValue:"stale-notification"}));$("title").value="after stale event";$("form").requestSubmit();check(JSON.parse(w.localStorage.getItem(key)).active?.title==="after stale event","stale event does not block save");
- const current=JSON.parse(w.localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...current,records:[...current.records,{...synthetic[0],id:"external"}]}));await delay(100);$("finish").click();check(JSON.parse(localStorage.getItem(key)).active!==null&&JSON.parse(localStorage.getItem(key)).records.length===13,"cross-context write blocked");
+ const retained=w.localStorage.getItem(key);w.dispatchEvent(new w.StorageEvent("storage",{key,newValue:"stale-notification"}));$("title").value="after stale event";$("form").requestSubmit();await w.writerIdle();check(JSON.parse(w.localStorage.getItem(key)).active?.title==="after stale event","stale event does not block save");
+ const current=JSON.parse(w.localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...current,records:[...current.records,{...synthetic[0],id:"external"}]}));await delay(100);$("finish").click();await w.writerIdle();check(JSON.parse(localStorage.getItem(key)).active!==null&&JSON.parse(localStorage.getItem(key)).records.length===13,"cross-context write blocked");
+ // Two fresh same-origin app documents attempt a start from the same raw value.
+ localStorage.removeItem(key);
+ w=await open();d=w.document;
+ const second=document.createElement("iframe");second.style.display="none";
+ const loaded=new Promise(r=>second.onload=r);second.src="../index.html?race=1";document.body.append(second);await loaded;
+ const w2=second.contentWindow,d2=w2.document;
+ $("title").value="first racer";d2.getElementById("title").value="second racer";
+ $("form").requestSubmit();d2.getElementById("form").requestSubmit();
+ await Promise.all([w.writerIdle(),w2.writerIdle()]);
+ const race=JSON.parse(localStorage.getItem(key));
+ check(race.active&&["first racer","second racer"].includes(race.active.title)&&race.records.length===0,"one active timer after race");
+ const winner=race.active.title==="first racer"?w:w2,loser=winner===w?w2:w;
+ check(!winner.document.getElementById("running").hidden&&loser.document.getElementById("running").hidden,"only one writer committed");
+ second.remove();
  localStorage.removeItem(key);
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:String(e.stack||e)});}
