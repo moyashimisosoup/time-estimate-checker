@@ -1,4 +1,5 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><title>Sync review browser evaluation</title><div id="panel"></div><script type="module">
+import {browserSessionFence} from "../sync/session-fence.mjs";
 import {mountSyncReview} from "../sync/review-panel.mjs";
 import {accountController} from "../sync/account.mjs";
 import {archiveAdapter} from "../sync/archive.mjs";
@@ -43,7 +44,21 @@ try{
  const again=controller.current(),edited={...rec,title:"corrected"};
  await again.enqueue({...adapter.preview({schema_version:1,active:null,records:[rec],predictionTrials:[trial]}).units[0],record:edited},"new-edit");
  exported=null;await click("export");check(exported===null,"pending edit blocks stale receipt export");
- panel.dispose();db.close();
+ panel.dispose();
+ const frame=document.createElement("iframe");
+ const loaded=new Promise(resolve=>frame.onload=resolve);frame.srcdoc="<p>synthetic second tab</p>";document.body.append(frame);await loaded;
+ const second=frame.contentWindow,key="tec-fence-"+crypto.randomUUID();
+ const f1=browserSessionFence({storage:localStorage,eventTarget:window,key}),f2=browserSessionFence({storage:second.localStorage,eventTarget:second,key});
+ const config={issuer:"https://evaluation.invalid",audience:"test",verifyIdentity:verify,outbox:db,baseUrl:"https://evaluation.invalid/",fetcher:(url,init)=>handler(new Request(url,init)),validate:adapter.validate,wireVersion:3,archiveAdapter:adapter};
+ const c1=accountController({...config,sessionFence:f1}),c2=accountController({...config,sessionFence:f2});
+ const s1=await c1.signIn("A");check(c1.current()===s1,"first fenced session");
+ const s2=await c2.signIn("B");
+ check(c1.current()===null,"other document account switch revokes first");
+ let rejected=false;try{await s1.status();}catch{rejected=true;}check(rejected,"old session method rejected");
+ check(c2.current()===s2,"new session active");
+ c1.signOut();check(c2.current()===null,"explicit signout revokes other document");
+ rejected=false;try{await s2.sync();}catch{rejected=true;}check(rejected,"revoked sync rejected");
+ localStorage.removeItem(key);frame.remove();db.close();
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script></html>

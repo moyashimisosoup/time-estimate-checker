@@ -12,14 +12,16 @@ export async function accountKey({issuer,audience,subject}){
  require(typeof issuer==="string"&&issuer.startsWith("https://")&&typeof audience==="string"&&audience.length>0&&uuid(subject),"invalid identity namespace");
  return "account_"+await hash([issuer,audience,subject.toLowerCase()]);
 }
-export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate,wireVersion=2,archiveAdapter=null}){
+export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl,fetcher,allowLoopback=false,deviceId=()=>crypto.randomUUID(),validate,wireVersion=2,archiveAdapter=null,sessionFence=null}){
  require(typeof verifyIdentity==="function"&&typeof validate==="function"&&typeof outbox?.read==="function"&&typeof outbox?.compareAndSet==="function","missing adapter");
  require([2,3].includes(wireVersion),"invalid wire version");
- let generation=0,current=null;
- function signOut(){generation++;current=null;}
+ require(sessionFence===null||typeof sessionFence?.rotate==="function"&&typeof sessionFence?.isCurrent==="function","invalid session fence");
+ let generation=0,current=null,currentEpoch=null;
+ function clearLocal(){generation++;current=null;currentEpoch=null;}
+ function signOut(){clearLocal();if(sessionFence)sessionFence.rotate();}
  async function signIn(credential){
-  signOut();const gen=generation;
-  const live=()=>require(gen===generation,"account session changed");
+  clearLocal();const gen=generation,epoch=sessionFence?sessionFence.rotate():null;
+  const live=()=>require(gen===generation&&(!sessionFence||sessionFence.isCurrent(epoch)),"account session changed");
   require(typeof credential==="string"&&credential.length>0&&credential.length<=8192,"invalid credential");
   const identity=await verifyIdentity(credential);live();
   require(uuid(identity?.subject),"unauthenticated");
@@ -83,7 +85,7 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
    },
    async sync(options={}){live();const r=await syncOnce({outbox:scoped,key,api:guarded,validate,maxPush:options.maxPush,pageSize:options.pageSize});live();return r;}
   };
-  live();current=session;return session;
+  live();current=session;currentEpoch=epoch;return session;
  }
- return {signIn,signOut,current:()=>current};
+ return {signIn,signOut,current:()=>{if(current&&sessionFence&&!sessionFence.isCurrent(currentEpoch))clearLocal();return current;}};
 }
