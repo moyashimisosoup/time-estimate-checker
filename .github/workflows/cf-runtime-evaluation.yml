@@ -9,6 +9,9 @@ permissions:
   contents: read
 jobs:
   local-only:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -29,18 +32,49 @@ jobs:
       - name: Verify shared Node JWT and HTTP protocol
         working-directory: .
         run: node --test tests/http-sync.test.mjs tests/sync.test.mjs
-      - name: Resolve initial lock candidate and install
+      - name: Retrieve exact reviewed lock from prior successful run
+        uses: actions/download-artifact@v4
+        with:
+          name: cf-lock-candidate
+          run-id: 48759069833
+          github-token: ${{ github.token }}
+          path: evaluation/cloudflare
+      - name: Verify lock bytes and expose public dependency metadata for commit
         run: |
-          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts --no-audit --no-fund; fi
+          echo 'c9aee9fc73cd70473cd297d2a91c5c29da511b08421c62569d33044844a4372d  package-lock.json' | sha256sum -c -
+          node -e 'const b=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<b.length;i+=2000) console.log("AF_LOCK_CHUNK "+(i/2000)+" "+b.slice(i,i+2000))'
+      - name: Inspect installed lifecycle scripts without running them
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import fs from "node:fs";
+          const lock=JSON.parse(fs.readFileSync("package-lock.json"));
+          for (const [path,p] of Object.entries(lock.packages)) {
+            if (!p.hasInstallScript) continue;
+            if (!fs.existsSync(path+"/package.json")) {
+              if (!p.optional) throw Error("Missing nonoptional lifecycle package");
+              console.log("Optional platform dependency absent:",path,p.version);
+              continue;
+            }
+            const manifest=JSON.parse(fs.readFileSync(path+"/package.json"));
+            console.log("Lifecycle:",path,p.version,JSON.stringify(manifest.scripts));
+          }
+          JS
+      - name: Audit locked dependencies
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/cf-audit.json"
+          code=$?
+          set -e
+          node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({error:a.error||null,metadata:a.metadata||null,vulnerabilities:a.vulnerabilities||null}));if(a.error||!a.metadata||!a.metadata.vulnerabilities)process.exit(2)' "$RUNNER_TEMP/cf-audit.json"
+          test "$code" -eq 0
+      - name: Install exact reviewed candidate
+        run: |
           npm ci --no-audit --no-fund
+          echo 'c9aee9fc73cd70473cd297d2a91c5c29da511b08421c62569d33044844a4372d  package-lock.json' | sha256sum -c -
           node --version
           npm ls cf wrangler
           ./node_modules/.bin/cf --version
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cf-lock-candidate
-          path: evaluation/cloudflare/package-lock.json
-          retention-days: 7
       - name: Generate shared validator and build without credentials
         run: |
           node generate-core.mjs
