@@ -430,6 +430,22 @@ let pendingImport=null;
 function restorePlan(payload,data){if(data.error||data.damaged){if(!payload||!("records" in payload)||"predictionTrials" in payload||"trials" in payload)throw Error("予測記録の保存状態を確認してください。");}return C.archivePlan(payload,state,data.trials); }
 $("restoreFile").onchange=async()=>{pendingImport=null;$("restoreApply").disabled=true;$("restoreStatus").textContent="";const file=$("restoreFile").files?.[0];if(!file)return;try{if(file.size>10*1024*1024)throw Error("10MB以内のJSONを選んでください。");const payload=JSON.parse(await file.text());if($("restoreFile").files?.[0]!==file)return;const data=readTrials();const plan=restorePlan(payload,data);pendingImport=payload;$("restoreStatus").textContent="追加 "+plan.add.length+"件・同一 "+plan.duplicate+"件・この端末のみ "+plan.localOnly+"件・競合（追加しない） "+plan.conflict+"件。予測：追加 "+plan.trialAdd.length+"件・同一 "+plan.trialDuplicate+"件・競合 "+plan.trialConflict+"件";$("restoreApply").disabled=plan.add.length+plan.trialAdd.length===0;}catch(e){if($("restoreFile").files?.[0]===file)$("restoreStatus").textContent=e.message;}};
 $("restoreApply").onclick=()=>{if(!pendingImport)return;try{const data=readTrials();const plan=restorePlan(pendingImport,data);if(!plan.add.length&&!plan.trialAdd.length)return;if(data.trials.length+plan.trialAdd.length>10000)throw Error("予測記録が10000件を超えます。");if(save({...state,records:[...state.records,...plan.add],...(data.error||data.damaged?{}:{predictionTrials:[...data.trials,...plan.trialAdd]})})){pendingImport=null;$("restoreApply").disabled=true;$("restoreFile").value="";$("restoreStatus").textContent=plan.add.length+"件、予測 "+plan.trialAdd.length+"件を追加しました。競合・同一記録は変更していません。";renderHistory();}else $("restoreStatus").textContent="保存できませんでした。記録は変更していません。再読み込みして確認してください。";}catch(e){$("restoreStatus").textContent=e.message;}};
+// Desktop host only: read-only, restorable snapshot before requesting a managed update.
+function prepareUpdateBackup(){
+ const fail=reason=>({ok:false,reason});
+ try{
+   if(blocked||localStorage.getItem(key)!==raw)return fail("保存状態が変わりました。再読み込みしてください。");
+   if(state.active)return fail("計測を完了してから更新してください。");
+   if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||pendingImport)return fail("編集中の記録・取り込みを完了するか閉じてください。");
+   const data=readTrials();
+   if(data.error||data.damaged)return fail("予測記録に読取不可または競合があります。");
+   const snapshot={...state,predictionTrials:data.trials};
+   C.archivePlan(snapshot,{schema_version:1,active:null,records:[]},[]);
+   const backup=JSON.stringify(snapshot,null,2);
+   if(new TextEncoder().encode(backup).length>10*1024*1024)return fail("復元可能なバックアップの上限（10MB）を超えています。");
+   return {ok:true,backup};
+ }catch{return fail("記録を検証できません。更新せずに保存状態を確認してください。");}
+}
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $("csv").onclick=()=>download("time-estimates.csv","\ufeff"+C.csv(state.records),"text/csv;charset=utf-8");$("json").onclick=()=>{const data=readTrials();if(data.error||data.damaged){warn("予測記録に読取不可または競合があります。計測記録のみを出力しました。元の保存内容は変更していません。");const {predictionTrials,...timer}=state;download("time-estimates-timer-only.json",JSON.stringify(timer,null,2),"application/json");return;}download("time-estimates.json",JSON.stringify({...state,predictionTrials:data.trials},null,2),"application/json");};
 selectionSummary();render();setInterval(tick,250);
