@@ -442,7 +442,7 @@ $("restoreApply").onclick=()=>{if(!pendingImport)return;try{restoreCurrent();con
  if(!plan.add.length&&!plan.trialAdd.length){restorePreview(payload,data,plan);return;}
  if(state.records.length+plan.add.length>10000)throw Error("完了記録が10000件を超えます。");
  if(data.trials.length+plan.trialAdd.length>10000)throw Error("予測記録が10000件を超えます。");
- if(save({...state,records:[...state.records,...plan.add],...(data.error||data.damaged?{}:{predictionTrials:[...data.trials,...plan.trialAdd]})})){pendingImport=null;$("restoreApply").disabled=true;$("restoreFile").value="";$("restoreStatus").textContent=plan.add.length+"件、予測 "+plan.trialAdd.length+"件を追加しました。競合・同一記録は変更していません。";renderHistory();}else restoreFailed(Error("保存できませんでした。記録は変更していません。再読み込みして確認してください。"));}catch(e){restoreFailed(e);}};
+ if(save({...state,records:[...state.records,...plan.add],...(data.error||data.damaged?{}:{predictionTrials:[...data.trials,...plan.trialAdd]})})){pendingImport=null;$("restoreApply").disabled=true;$("restoreFile").value="";$("restoreStatus").textContent=plan.add.length+"件、予測 "+plan.trialAdd.length+"件を追加しました。競合・同一記録は変更していません。";renderHistory();}else if(blocked)restoreFailed(Error("保存状態が変わりました。再読み込みして確認してください。"));else $("restoreStatus").textContent="保存できませんでした。記録は変更していません。保存領域を確認し、もう一度追加してください。";}catch(e){restoreFailed(e);}};
 // Desktop host only: read-only, restorable snapshot before requesting a managed update.
 function prepareUpdateBackup(){
  const fail=reason=>({ok:false,reason});
