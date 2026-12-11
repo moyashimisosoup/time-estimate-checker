@@ -5,6 +5,7 @@ import {runInNewContext} from "node:vm";
 import {archiveAdapter} from "../sync/archive.mjs";
 import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
 import {accountController} from "../sync/account.mjs";
+import {makeOperation} from "../sync/protocol.mjs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const core=runInNewContext(html.match(/<script id="core">([\s\S]*?)<\/script>/)[1]+";makeCore()");
 const copy=x=>JSON.parse(JSON.stringify(x)),adapter=archiveAdapter(core);
@@ -45,7 +46,7 @@ test("changed source, account switch, and unreviewed IDs reject without staging"
  p=await a.previewRevisions(source);await assert.rejects(a.confirmRevisions(source,p.confirmation,["other"]),/unreviewed/);
  p=await a.previewRevisions(source);const b=await c.signIn("B");await assert.rejects(a.confirmRevisions(source,p.confirmation,["r"]),/session changed/);assert.equal((await b.status()).pending,0);
 });
-test("server revision changed after preview: CAS retains conflict and never overwrites new server record",async()=>{
+test("queue changed after preview rejects without staging selected correction",async()=>{
  const f=fixture(),a=await f.controller().signIn("A"),r=record("r");await seed(a,[r]);
  const b=await f.controller().signIn("A");await b.sync();
  const s=archive([revised(r,"local edit")]),p=await a.previewRevisions(s);
@@ -54,4 +55,15 @@ test("server revision changed after preview: CAS retains conflict and never over
  await b.enqueue(adapter.preview(archive([revised(r,"other edit")])).units[0],"other");
  await assert.rejects(a.confirmRevisions(s,p.confirmation,["r"]),/changed/);
  assert.equal((await a.status()).pending,1);
+});
+
+test("server revision changed after preview: CAS retains conflict and never overwrites new server record",async()=>{
+ const f=fixture(),a=await f.controller().signIn("A"),r=record("r");await seed(a,[r]);
+ const source=archive([revised(r,"local edit")]),p=await a.previewRevisions(source);
+ const other=adapter.preview(archive([revised(r,"other device edit")])).units[0];
+ const operation=await makeOperation({deviceId:"other-device",opId:"other-op",baseRevision:1,record:other},adapter.validate);
+ const applied=await f.store.push(A,operation);assert.equal(applied.status,"applied");
+ await a.confirmRevisions(source,p.confirmation,["r"]);
+ await a.sync();assert.equal((await a.status()).conflicts,1);
+ const changes=f.store.pull(A).changes;assert.equal(changes.length,2);assert.equal(changes.at(-1).record.record.title,"other device edit");
 });
