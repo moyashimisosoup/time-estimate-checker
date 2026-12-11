@@ -35,15 +35,15 @@ async function importKeys(jwks){
  }
  return keys;
 }
-async function verifyParsed(p,keys,{issuer,audience,now,leeway,maxLifetime}){
+async function verifyParsed(p,keys,{issuer,audience,now,leeway,maxLifetime,includeExpiry=false}){
  const key=keys.get(p.header.kid),c=p.claims,t=now(),aud=Array.isArray(c.aud)?c.aud:[c.aud];
  ok(key&&key.alg===p.header.alg);
  ok(Number.isFinite(t)&&c.iss===issuer&&aud.includes(audience)&&uuid(c.sub)&&Number.isSafeInteger(c.iat)&&Number.isSafeInteger(c.exp)&&c.iat<=t+leeway&&c.exp>t-leeway&&c.exp>c.iat&&c.exp-c.iat<=maxLifetime&&(c.nbf===undefined||Number.isSafeInteger(c.nbf)&&c.nbf<=t+leeway));
  ok(await crypto.subtle.verify(key.alg==="ES256"?{name:"ECDSA",hash:"SHA-256"}:{name:"RSASSA-PKCS1-v1_5"},key.key,p.sig,p.data));
- return {subject:c.sub.toLowerCase()};
+ return {subject:c.sub.toLowerCase(),...(includeExpiry?{expiresAt:c.exp}:{})};
 }
-export async function webIdentityVerifier({issuer,audience,jwks,now=()=>Date.now()/1000,leeway=30,maxLifetime=3600}){
- const config={issuer,audience,now,leeway,maxLifetime};configuration(config);
+export async function webIdentityVerifier({issuer,audience,jwks,now=()=>Date.now()/1000,leeway=30,maxLifetime=3600,includeExpiry=false}){
+ const config={issuer,audience,now,leeway,maxLifetime,includeExpiry};configuration(config);
  const keys=await importKeys(jwks);
  return async token=>{try{return await verifyParsed(parse(token),keys,config);}catch{return null;}};
 }
