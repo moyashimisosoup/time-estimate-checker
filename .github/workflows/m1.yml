@@ -31,3 +31,6 @@ jobs:
 
       - name: Exercise signed expiring account sessions in real Chrome
         run: python3 tests/outbox_browser.py signed-session-browser.html
+
+      - name: Exercise optional login and sync UI in real Chrome
+        run: python3 tests/outbox_browser.py auth-ui-browser.html

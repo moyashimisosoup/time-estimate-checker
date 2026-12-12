@@ -1,0 +1,52 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Optional auth UI evaluation</title><iframe id="app" style="width:375px;height:780px"></iframe><script type="module">
+import {mountAuthPanel} from "../sync/auth-panel.mjs";
+import {mountSyncReview} from "../sync/review-panel.mjs";
+import {supabaseAuthAdapter} from "../sync/supabase-auth.mjs";
+import {archiveAdapter} from "../sync/archive.mjs";
+import {archiveFetch,archiveReferenceStore} from "../sync/archive-wire.mjs";
+import {rotatingIdentityVerifier} from "../sync/web-identity.mjs";
+import {openOutbox} from "../sync/outbox.mjs";
+import {browserSessionFence} from "../sync/session-fence.mjs";
+const check=(x,m)=>{if(!x)throw Error(m);};
+const key="time-estimate-checker.v1",A="11111111-1111-4111-8111-111111111111",projectUrl="https://synthetic.supabase.co",issuer=projectUrl+"/auth/v1",audience="authenticated";
+let now=2000000000,requests=0,apiCalls=0,logouts=0,hold=null;
+const encode=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const json=x=>encode(new TextEncoder().encode(JSON.stringify(x)));
+try{
+ localStorage.removeItem(key);
+ const f=document.querySelector("#app"),loaded=new Promise(r=>f.onload=r);f.src="../index.html";await loaded;
+ const w=f.contentWindow,d=w.document,$=id=>d.getElementById(id),core=w.makeCore(),adapter=archiveAdapter(core),store=archiveReferenceStore(core);
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ const jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),alg:"ES256",kid:"test"},jwks={keys:[jwk]};
+ async function issue(){const body=json({alg:"ES256",kid:"test"})+"."+json({iss:issuer,aud:audience,sub:A,iat:now-1,exp:now+60});const access_token=body+"."+encode(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(body))));return {data:{session:{access_token,refresh_token:"synthetic-only"}}};}
+ const providerFetch=async()=>new Response(JSON.stringify(jwks));
+ const verify=rotatingIdentityVerifier({issuer,audience,jwksUrl:issuer+"/.well-known/jwks.json",fetcher:providerFetch,now:()=>now,leeway:0});
+ const handler=archiveFetch({core,verifyIdentity:verify,archiveStore:store}),db=await openOutbox(indexedDB,"tec-auth-ui-"+crypto.randomUUID());
+ const auth=supabaseAuthAdapter({createClient:()=>({auth:{async signInWithOtp(o){requests++;check(o.options.shouldCreateUser===false,"no signup");return {};},async verifyOtp(){if(hold)await hold;return issue();},async refreshSession(){return issue();},async getUser(){return {data:{user:{id:A}}};},async signOut(){logouts++;return {};}}}),projectUrl,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:(url,init)=>{apiCalls++;return handler(new Request(url,init));},now:()=>now});
+ $("title").value="offline first";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
+ $("title").value="running";$("form").requestSubmit();await w.writerIdle();
+ const before=localStorage.getItem(key);$("historyToggle").click();$("deviceTransfer").open=true;
+ check($("liveAuthPanel").hidden&&$("liveSyncReview").hidden,"no auto mount");
+ const panel=w.connectLiveAuth(mountAuthPanel,mountSyncReview,auth),root=$("liveAuthPanel"),q=s=>root.querySelector(s),button=k=>q('[data-auth="'+k+'"]'),review=$("liveSyncReview"),rb=k=>review.querySelector('[data-action="'+k+'"]');
+ const wait=async(fn,m)=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
+ check(requests===0&&apiCalls===0&&review.hidden,"no auto network");
+ q("[data-address]").value="fixture@example.invalid";button("request").click();await wait(()=>!q("[data-code]").hidden&&!button("verify").disabled,"code request");
+ check(requests===1&&q("[data-address]").value===""&&review.hidden,"email cleared and no sync");
+ q("[data-token]").value="123456";button("verify").click();await wait(()=>!review.hidden&&!!rb("sync")&&!rb("sync").disabled,"login");
+ check(q("[data-token]").value===""&&apiCalls===0&&localStorage.getItem(key)===before,"login no transfer");
+ rb("migration").click();await wait(()=>!rb("confirm").disabled,"migration preview");rb("confirm").click();await wait(()=>!rb("sync").disabled,"staging");
+ check((await auth.current().status()).pending===1&&apiCalls===0,"explicit staging only");
+ button("refresh").click();await wait(()=>!review.hidden&&!!rb("sync")&&!rb("sync").disabled,"refresh");
+ check((await auth.current().status()).pending===1,"same-account queue retained");
+ rb("sync").click();await wait(()=>!rb("sync").disabled,"sync");
+ check(apiCalls>0&&store.pull(A).changes.length===1&&localStorage.getItem(key)===before,"completed only and active untouched");
+ now+=61;panel.invalidate();check(review.hidden&&button("logout").textContent==="ログインし直す","expiry hides review");
+ button("logout").click();await wait(()=>!q("[data-email]").hidden&&!button("request").disabled,"reauth");
+ q("[data-address]").value="fixture@example.invalid";button("request").click();await wait(()=>!q("[data-code]").hidden&&!button("verify").disabled,"second code");
+ let release;hold=new Promise(r=>release=r);q("[data-token]").value="123456";button("verify").click();await Promise.resolve();button("logout").click();release();await wait(()=>!q("[data-email]").hidden&&!button("request").disabled,"cancel");
+ check(auth.current()===null&&review.hidden&&logouts>=2,"cancelled verify not connected");
+ check(d.documentElement.scrollWidth<=f.clientWidth+2,"mobile no overflow");
+ await panel.dispose();check(root.hidden&&review.hidden,"disposed");db.close();localStorage.removeItem(key);
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script></html>
