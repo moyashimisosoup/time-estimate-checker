@@ -33,6 +33,45 @@ try{
  assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt reopen");
  assert(localStorage.getItem(live)===liveBefore,"live untouched");
  $("historyToggle").click();assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"mobile width");
+
+ // Actual JSON download, restore into empty isolated storage, then repeat.
+ let captured;
+ w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
+ $("json").click();const backup=JSON.parse(await captured.text());
+ assert(backup.aiDraftReceipts.length===1,"backup contains receipt");
+ localStorage.removeItem(key);await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("restoreToggle").click();
+ async function choose(payload){
+  const dt=new w.DataTransfer();dt.items.add(new w.File([JSON.stringify(payload)],"synthetic.json",{type:"application/json"}));
+  $("restoreFile").files=dt.files;$("restoreFile").dispatchEvent(new w.Event("change"));
+  for(let i=0;i<100&&!$("restoreStatus").textContent;i++)await new Promise(r=>setTimeout(r,20));
+ }
+ await choose(backup);assert(!$("restoreApply").disabled&&$("restoreStatus").textContent.includes("AI入力保存情報：追加 1件"),"receipt restore preview");
+ $("restoreApply").click();await w.writerIdle();
+ let restored=JSON.parse(localStorage.getItem(key));assert(restored.records.length===1&&restored.aiDraftReceipts.length===1,"restore atomic");
+ await choose(backup);assert($("restoreApply").disabled,"repeat restore");
+ await choose({...backup,aiDraftReceipts:[{...backup.aiDraftReceipts[0],savedAt:0}]});assert($("restoreApply").disabled,"invalid receipt denied");
+ // Old v1 backup imports records but does not invent confirmation metadata.
+ const legacy={...backup};delete legacy.aiDraftReceipts;
+ localStorage.removeItem(key);await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("restoreToggle").click();
+ await choose(legacy);$("restoreApply").click();await w.writerIdle();
+ restored=JSON.parse(localStorage.getItem(key));assert(restored.records.length===1&&restored.aiDraftReceipts.length===0,"old backup");
+ await choose(backup);assert(!$("restoreApply").disabled,"receipt-only additive restore");$("restoreApply").click();await w.writerIdle();
+ assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt restored for identical record");
+ // Aggregate preview and actual export, plus active timer and frozen prediction preserved.
+ const core=w.makeCore(),now=Date.now(),records=Array.from({length:5},(_,i)=>{const t=now-(i+1)*86400000;return core.transition(core.start("agg"+i,"private-fixture-title",60000,t,"Asia/Tokyo",-540),"complete",t+120000);});
+ const active=core.start("running-fixture","private active",60000,now-10000,"Asia/Tokyo",-540);
+ const trial=core.makeTrial(active.id,active.initialEstimateMs,active.startAt,{p50:120000,p80:180000,n:5,scope:"all"});
+ localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)),records:[...restored.records,...records],active,predictionTrials:[trial]}));
+ await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("aiExportToggle").click();
+ $("aiAggregatePreview").click();let projected=JSON.parse($("aiAggregateDetails").textContent);
+ assert(projected.eligible_count===5&&projected.metrics.median_ratio===2&&!JSON.stringify(projected).includes("private"),"aggregate correct and minimal");
+ w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
+ $("aiAggregateDownload").click();assert(await captured.text()===$("aiAggregateDetails").textContent,"exact aggregate export");
+ $("aiAggregatePeriod").value="7";$("aiAggregatePeriod").dispatchEvent(new w.Event("change"));assert($("aiAggregateDownload").disabled,"period invalidates");
+ $("aiDraftToggle").click();paste();await commit();const final=JSON.parse(localStorage.getItem(key));
+ assert(JSON.stringify(final.active)===JSON.stringify(active)&&JSON.stringify(final.predictionTrials)===JSON.stringify([trial]),"running timer and frozen prediction unchanged");
+ assert(final.aiDraftReceipts.length===2&&final.records.length===7,"new retrospective during active");
+ assert(localStorage.getItem(live)===liveBefore,"live unchanged after all operations");
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
 </script>
