@@ -17,5 +17,13 @@ replaceOnce('<div id="retroPanel"',`<section id="aiDraftPanel" class="record-edi
 <button id="aiDraftCancel" type="button">取り消す</button><p id="aiDraftStatus" role="status" class="history-note"></p></section><div id="retroPanel"`);
 replaceOnce('</script></body></html>','</script><script type="module" src="../evaluation/ai-pilot-ui.mjs"></script></body></html>');
 replaceOnce('試作 v0.6.4 · このブラウザに保存 · 同期なし','AI入力隔離試作 · 合成データ専用 · 同期なし');
+replaceOnce('return C.archivePlan(payload,state,data.trials);','const plan=C.archivePlan(payload,state,data.trials);return {...plan,...globalThis.aiReceiptPlan(payload,state,plan)};');
+replaceOnce('+"件・競合 "+plan.trialConflict+"件";','+"件・競合 "+plan.trialConflict+"件。AI入力保存情報：追加 "+plan.receiptAdd.length+"件・同一 "+plan.receiptDuplicate+"件・競合 "+plan.receiptConflict+"件";');
+replaceOnce('plan.add.length+plan.trialAdd.length===0','plan.add.length+plan.trialAdd.length+plan.receiptAdd.length===0');
+replaceOnce('if(!plan.add.length&&!plan.trialAdd.length)','if(!plan.add.length&&!plan.trialAdd.length&&!plan.receiptAdd.length)');
+replaceOnce('if(save({...state,records:[...state.records,...plan.add],','if(save({...state,aiDraftReceipts:plan.receipts,records:[...state.records,...plan.add],');
+replaceOnce('+"件を追加しました。競合・同一記録は変更していません。";','+"件、AI入力保存情報 "+plan.receiptAdd.length+"件を追加しました。競合・同一記録は変更していません。";');
+replaceOnce('<p id="aiDraftStatus" role="status" class="history-note"></p>','<p id="aiDraftStatus" role="status" class="history-note"></p><p id="aiReceiptSummary" class="history-note"></p>');
+replaceOnce('<div id="aiExportPanel" class="record-edit ai-export" hidden>','<div id="aiExportPanel" class="record-edit ai-export" hidden><section><h3>集計だけをAIに渡す</h3><p class="history-note">作業名・個別記録・正確な日時は含めません。少数の記録は集計を抑止します。匿名性を保証するものではありません。</p><label for="aiAggregatePeriod">期間</label><select id="aiAggregatePeriod"><option value="7">7日間</option><option value="30" selected>30日間</option><option value="90">90日間</option></select><button id="aiAggregatePreview" type="button">集計内容を確認</button><pre id="aiAggregateDetails" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre><button id="aiAggregateDownload" type="button" disabled>確認した集計を出力</button><p id="aiAggregateStatus" role="status" class="history-note"></p></section>');
 if(html.includes('key="time-estimate-checker.v1"')||html.includes('trialPrefix="time-estimate-checker.prediction-trial.v1."'))throw Error("live key");
 writeFileSync(new URL("../tests/ai-pilot-generated.html",import.meta.url),html);
