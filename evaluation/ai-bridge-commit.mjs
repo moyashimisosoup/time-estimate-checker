@@ -18,6 +18,7 @@ export function syntheticStore({storage,locks,initial}){
    const result=await action(clone(value));if(!result.next)return clone(result.result);
    check(result.next.revision===value.revision+1,"revision");
    check(storage.getItem(key)===raw,"conflict");
+   if(result.authorize&&!result.authorize())return {status:"cancelled"};
    const next=JSON.stringify(result.next);storage.setItem(key,next);
    check(storage.getItem(key)===next,"readback_failed");
    return clone(result.result);
@@ -59,7 +60,7 @@ export function localDraftController({core,store,now=()=>Date.now(),newId=()=>cr
    check(plan.add.length===1&&plan.conflict===0&&plan.duplicate===0&&snapshot.state.active?.id!==p.id,"record_collision");
    check(snapshot.state.records.length<10000&&snapshot.receipts.length<10000&&snapshot.revision<Number.MAX_SAFE_INTEGER,"capacity");
    const receipt={status:"committed",receipt_id:p.op,operation:"create_record",revision:snapshot.revision+1,saved_at:t};
-   return {next:{revision:receipt.revision,state:{...snapshot.state,records:[record,...snapshot.state.records]},receipts:[...snapshot.receipts,{operation_id:p.op,record_id:p.id,fingerprint:p.fp,receipt}]},result:receipt};
+   return {authorize:()=>current===p&&now()<p.expires,next:{revision:receipt.revision,state:{...snapshot.state,records:[record,...snapshot.state.records]},receipts:[...snapshot.receipts,{operation_id:p.op,record_id:p.id,fingerprint:p.fp,receipt}]},result:receipt};
   });}catch{return {status:"failed"};}
  }
  return {prepare,confirm,cancel};
