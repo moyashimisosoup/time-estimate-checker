@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>AI pilot UI test</title>
+<script type="module">
+import {contract} from "../evaluation/ai-bridge.mjs";
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
+const load=()=>new Promise(r=>{frame.onload=r;frame.src="ai-pilot-generated.html"});
+const key="tec-ai-ui-evaluation.v1",live="time-estimate-checker.v1";
+const raw=JSON.stringify({...contract,payload:{kind:"retrospective",title:"架空の資料整理 <img src=x>",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+try{
+ const liveBefore=localStorage.getItem(live);
+ await load();let w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id);
+ for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
+ assert($("aiDraftToggle").onclick,"module mounted");
+ $("historyToggle").click();$("aiDraftToggle").click();
+ assert(!$("aiDraftPanel").hidden,"panel open");
+ const paste=(s=raw)=>{$("aiDraftInput").value=s;$("aiDraftInput").dispatchEvent(new w.Event("input"));$("aiDraftPreview").click();};
+ const commit=async()=>{$("aiDraftConfirm").click();await w.writerIdle();await new Promise(r=>setTimeout(r,0));};
+ paste();assert(!$("aiDraftReview").hidden&&!$("aiDraftConfirm").disabled,"preview");
+ assert($("aiDraftDetails").textContent.includes("30分")&&!$("aiDraftDetails").querySelector("img"),"duration and inert text");
+ assert(localStorage.getItem(key)===null,"preview no write");
+ $("aiDraftCancel").click();assert($("aiDraftConfirm").disabled&&localStorage.getItem(key)===null,"cancel");
+ paste(raw.replace('"exact"','"unknown"'));assert($("aiDraftConfirm").disabled,"unknown blocked");
+ paste();$("aiDraftInput").dispatchEvent(new w.Event("input"));assert($("aiDraftConfirm").disabled,"edit invalidates");
+ paste();const original=w.Storage.prototype.setItem;w.Storage.prototype.setItem=function(){throw Error("quota")};
+ await commit();w.Storage.prototype.setItem=original;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"quota no false success");
+ paste();await commit();let stored=JSON.parse(localStorage.getItem(key));assert(stored.records.length===1&&stored.aiDraftReceipts.length===1&&stored.records[0].id===stored.aiDraftReceipts[0].recordId,"same-key record receipt");
+ assert(stored.records[0].wall===1800000&&w.makeCore().stats(stored.records).n===0,"retrospective excluded");
+ assert($("aiDraftStatus").textContent==="1件を保存しました。","confirmed status");
+ await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate click");
+ paste();const prev=localStorage.getItem(key);localStorage.setItem(key,JSON.stringify({...stored,records:[...stored.records]} ,null,2));
+ await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"external state change blocked");
+ await load();w=frame.contentWindow;d=w.document;
+ assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt reopen");
+ assert(localStorage.getItem(live)===liveBefore,"live untouched");
+ $("historyToggle").click();assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"mobile width");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
+</script>
