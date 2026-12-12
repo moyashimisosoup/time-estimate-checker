@@ -3,7 +3,10 @@ on:
   pull_request:
     paths:
       - 'evaluation/supabase/**'
-      - 'sync/supabase-auth.mjs'
+      - 'sync/**'
+      - 'index.html'
+      - 'tests/pilot-bundle-browser.html'
+      - 'tests/outbox_browser.py'
       - '.github/workflows/supabase-sdk-evaluation.yml'
 permissions:
   contents: read
@@ -27,6 +30,16 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise actual SDK with synthetic HTTP
         run: node probe.mjs
+      - name: Build disabled-by-default pilot frontend
+        run: node build-pilot.mjs
+      - name: Exercise actual vendored SDK in Chrome
+        working-directory: .
+        run: python3 tests/outbox_browser.py pilot-bundle-browser.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-disabled-pilot-frontend
+          path: evaluation/supabase/pilot-dist
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: supabase-sdk-candidate-lock
