@@ -29,3 +29,6 @@ AIの文言やタイトル中の命令を実行しない。textContent等で表�
 
 ## 最小評価と受入
 まず独立のJSON draft validator/preview を合成fixtureで評価（保存UIや公開は含めない）。その後、既存coreに結合し、1件/複数件追加、日付/時差、曖昧/無効値、未知キー、管理項目拒否、事後の統計除外、保存失敗、期限切れ、取消、古いpreview、再送、同名同時刻の意図的再記録、active維持、ロック不能、オフライン、名前なし集計、実行不能なメモの扱いを検証する。実装開始/公開は個別判断。実記録の外部AI転送やMCP登録は今回承認範囲外。ライセンス確認と第二アプリでの再利用評価後に共通契約候補をFactoryへ還元し、専用Repoや共通基盤を先に作らない。
+
+## E2a: 承認後の隔離合成実モデル評価（2026-12-13 JST）
+App Factory共通契約 [PR #63](https://github.com/moyashimisosoup/app-factory/pull/63) 固定HEAD e4813d13978268e53a4c357a5e26233eb0d20053、APP-040 [PR #8](https://github.com/moyashimisosoup/weather-wellness-checker/pull/8) HEAD 59e1f81275c48862714c6766aad499c9e0bf2d07 を照合。共通envelope単件を先行し、複数件・prospective・実確定は保留。evaluation/ai-bridge.mjs は本番index.htmlに接続せず、既存テストと同じ方法でmakeCoreを注入。実retrospective/importPlanで候補検証、statsの既存定義で7/30/90日の集計候補を生成。作業名・個票・正確な日時・IDを集計に含めず、5件未満の対象または完了件数は集計を抑止（匿名性の保証ではない）。分析対象と期間は本人選択を前提。事後記録は見積・実作業・中断をnullに維持、タイマー操作不可。通常UI・同期・永続store・公開設定を変更しない。独立に記述した厳格JSON scannerと日時検査をAPP-040の同等境界と比較する。共通SDK/汎用schema validator/永続transaction/実AI接続ではない。schemaと例はevaluation配下、試験は node --test tests/ai-bridge.test.mjs。CI成功と移植性・正式採用は区別する。
