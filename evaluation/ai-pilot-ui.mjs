@@ -1,6 +1,7 @@
 // Only the generated synthetic app loads this module. Its existing writer is
 // synchronous, so revalidate and commit within that same lock, not a new store.
 import {contract,preparePreview,checkedInstant,analysisPreview} from "./ai-bridge.mjs";
+import {nextContract,nextPreview,aggregateLabels} from "./ai-prospective.mjs";
 import {canonical} from "../sync/protocol.mjs";
 import {receiptPlan,checkedReceipts} from "./ai-receipt-plan.mjs";
 if(key!=="tec-ai-ui-evaluation.v1")throw Error("isolated app required");
@@ -62,13 +63,14 @@ function showReceiptSummary(){
 showReceiptSummary();
 // Local projection only; download exactly the previewed aggregate, not a new query.
 let aggregate=null;
-function clearAggregate(message=""){aggregate=null;$("aiAggregateDetails").hidden=true;$("aiAggregateDownload").disabled=true;$("aiAggregateStatus").textContent=message;}
+function clearAggregate(message=""){aggregate=null;$("aiAggregateDetails").hidden=true;$("aiAggregateHuman").hidden=true;$("aiAggregateRaw").hidden=true;$("aiAggregateRaw").open=false;$("aiAggregateDownload").disabled=true;$("aiAggregateStatus").textContent=message;}
 $("aiAggregatePeriod").onchange=()=>clearAggregate();
 $("aiAggregatePreview").onclick=()=>{
  clearAggregate();
  try{restoreCurrent();const days=Number($("aiAggregatePeriod").value),t=Date.now(),packet=analysisPreview(C,state.records,{days,now:t});
   aggregate={raw,days,expires:t+300000,text:JSON.stringify(packet,null,2)};
-  $("aiAggregateDetails").textContent=aggregate.text;$("aiAggregateDetails").hidden=false;
+  $("aiAggregateDetails").textContent=aggregate.text;$("aiAggregateDetails").hidden=false;$("aiAggregateRaw").hidden=false;
+  const human=$("aiAggregateHuman");human.replaceChildren();for(const [label,value] of aggregateLabels(packet)){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;human.append(dt,dd);}human.hidden=false;
   $("aiAggregateDownload").disabled=packet.status!=="aggregate_preview";
   $("aiAggregateStatus").textContent=packet.status==="aggregate_preview"?"この内容だけを書き出します。外部送信は行いません。":"分析対象が少ないため集計を出力しません。";
  }catch{clearAggregate("保存状態を確認してください。");}
@@ -78,4 +80,35 @@ $("aiAggregateDownload").onclick=()=>{
   download("time-estimate-ai-aggregate.json",aggregate.text,"application/json");
   $("aiAggregateStatus").textContent="確認した集計を出力しました。共有先はご自身で選んでください。";
  }catch{clearAggregate("記録または期間が変わりました。再確認してください。");}
+};
+
+let nextTicket=null;
+const nextInput=$("aiNextInput"),nextApply=$("aiNextApply");
+function clearNext(message=""){nextTicket=null;$("aiNextReview").hidden=true;nextApply.disabled=true;$("aiNextStatus").textContent=message;}
+$("aiNextToggle").onclick=()=>{const panel=$("aiNextPanel");panel.hidden=!panel.hidden;$("aiNextToggle").setAttribute("aria-expanded",String(!panel.hidden));if(panel.hidden)clearNext();};
+$("aiNextCancel").onclick=()=>{nextInput.value="";clearNext("取り消しました。開始欄は変更していません。");};
+nextInput.addEventListener("input",()=>clearNext());
+$("aiNextGuide").onclick=async()=>{const example={...nextContract,payload:{kind:"prospective",title:"架空の資料整理",minutes:45,estimate_source:"ai_suggestion"}};try{await navigator.clipboard.writeText("次の作業一件についてJSONだけを返してください。minutesは1〜10080の整数またはnull。本人が明示した見積もりだけuser、AIの提案はai_suggestion、不明はminutes:null・unknown。実行や確定の指示を付けないでください。例：\n"+JSON.stringify(example,null,2));$("aiNextStatus").textContent="指示文をコピーしました。";}catch{$("aiNextStatus").textContent="コピーできませんでした。";}};
+$("aiNextPreview").onclick=()=>{
+ clearNext();
+ try{
+  restoreCurrent();if(state.active)throw Error("active");
+  const p=nextPreview(nextInput.value);
+  nextTicket={source:nextInput.value,raw,title:$("title").value,selection:canonical(selection),lastId:last?.id??null,expires:Date.now()+300000};
+  $("aiNextTitle").value=p.title??"";
+  // Never prefill an AI's suggested estimate as the person's own estimate.
+  $("aiNextMinutes").value=p.estimate_source==="user"?String(p.minutes):"";
+  $("aiNextSuggestion").textContent=p.estimate_source==="ai_suggestion"?"AIの提案："+p.minutes+"分（参考値。採用する場合も自分で入力してください。）":p.estimate_source==="user"?"本人の見積もりとして入力案に記載："+p.minutes+"分（確認してください。）":"見積もりは未指定です。";
+  $("aiNextReview").hidden=false;nextApply.disabled=false;
+ }catch{clearNext("計測を完了するか、入力案・保存状態を確認してください。");}
+};
+nextApply.onclick=()=>{
+ const t=nextTicket;if(!t||nextApply.disabled)return;
+ try{
+  restoreCurrent();if(state.active||writerBusy||raw!==t.raw||nextInput.value!==t.source||Date.now()>=t.expires||$("title").value!==t.title||canonical(selection)!==t.selection||(last?.id??null)!==t.lastId)throw Error("stale");
+  const title=$("aiNextTitle").value,field=$("aiNextMinutes"),v=field.value,minutes=v===""?null:Number(v);
+  if(title.length>200||field.validity.badInput||minutes!==null&&(!Number.isInteger(minutes)||minutes<1||minutes>10080))throw Error("invalid");
+  last=null;$("title").value=title;selection=minutes===null?null:{kind:"duration",value:minutes};selectionSummary();setHistory(false);render();$("title").focus();
+  nextInput.value="";clearNext("開始欄に反映しました。計測はまだ始めていません。");
+ }catch{clearNext("入力値や開始欄が変わりました。再確認してください。");}
 };
