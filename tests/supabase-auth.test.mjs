@@ -51,3 +51,18 @@ test("configuration refuses secret keys and non-provider domains",()=>{
  const f=fixture();assert.throws(()=>supabaseAuthAdapter({...f.config,publishableKey:"sb_secret_private"}),/publishable key/);
  assert.throws(()=>supabaseAuthAdapter({...f.config,projectUrl:"https://evil.invalid"}),/provider configuration/);
 });
+
+test("same-project Edge pilot pins exact sync route without widening provider auth",async()=>{
+ const f=fixture(),calls=[],baseUrl=projectUrl+"/functions/v1/tec-staging-sync/";
+ const a=supabaseAuthAdapter({...f.config,baseUrl,apiFetch:async(u,opts)=>{
+  calls.push([u.href,opts]);return Response.json({changes:[],cursor:0,hasMore:false});
+ }});
+ await a.requestCode("synthetic@example.invalid");
+ const s=await a.verifyCode("123456");await s.sync();
+ assert.equal(calls[0][0],baseUrl+"v3/pull");
+ assert.match(calls[0][1].headers.Authorization,/^Bearer /);
+ assert.throws(()=>f.getOptions().global.fetch(baseUrl+"v3/pull"),/rejected/);
+ for(const u of [projectUrl+"/",projectUrl+"/functions/v1/other/",baseUrl+"extra/","https://other.supabase.co/functions/v1/tec-staging-sync/"]){
+  assert.throws(()=>supabaseAuthAdapter({...f.config,baseUrl:u}),/invalid sync endpoint/);
+ }
+});
