@@ -18,11 +18,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Generate candidate lock without lifecycle scripts if absent
+      - name: Require reviewed committed lock
         run: |
-          if test ! -f package-lock.json; then
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          fi
+          test -f package-lock.json
+          echo 'a23113aaaed839f054e04aceed55124f5431b48c' | grep -qx "$(git hash-object package-lock.json)"
           node -e 'const p=require("./package-lock.json");if(p.packages["node_modules/pg"].version!=="8.23.1")process.exit(1);for(const [k,v] of Object.entries(p.packages)){if(k&&(!v.integrity||!v.resolved?.startsWith("https://registry.npmjs.org/")||v.hasInstallScript))throw Error("Unreviewed dependency: "+k)}'
           echo LOCK_BEGIN
           base64 -w0 package-lock.json
