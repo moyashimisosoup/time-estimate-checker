@@ -14,6 +14,7 @@ import {syncFetch} from "../sync/fetch.mjs";
 import {postgresStore} from "../sync/gateway.mjs";
 import {transport} from "../sync/client.mjs";
 import {makeOperation} from "../sync/protocol.mjs";
+import {pilotGateway} from "../sync/pilot-gateway.mjs";
 if(process.env.TEC_DISPOSABLE_DB!=="1"||process.env.PGDATABASE!=="tec_test")throw Error("disposable DB gate");
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const c=runInNewContext(html.match(/<script id="core">([\s\S]*?)<\/script>/)[1]+";makeCore()");
@@ -51,3 +52,12 @@ const psql=promisify(execFile);
 const {stdout}=await psql("psql",["-X","-qAt","-v","ON_ERROR_STOP=1","-c","select has_schema_privilege('tec_sync_gateway','tec_archive','USAGE'),has_schema_privilege('tec_archive_gateway','tec_sync','USAGE');"]);
 assert.equal(stdout.trim(),"f|f");
 console.log("Archive v3 Fetch → JWT → separate PostgreSQL: fixed prediction, CAS, replay, cursor, scope, role separation passed");
+
+// Exercise the exact pilot composition against the isolated role-restricted database.
+const pilotProject="https://synthetic.supabase.co",pilotIssuer=pilotProject+"/auth/v1",pilotOrigin="https://pilot.evaluation.invalid";
+const pilotToken=sub=>{const d=b64({alg:"ES256",kid:"test"})+"."+b64({iss:pilotIssuer,aud:"authenticated",sub,iat:now,exp:now+600});return d+"."+sign("sha256",Buffer.from(d),{key:pair.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");};
+const pilot=pilotGateway({projectUrl:pilotProject,origin:pilotOrigin,allowedSubjects:[A],query,core:c,providerFetch:async()=>new Response(JSON.stringify(jwks))});
+const request=(sub,site=pilotOrigin)=>pilot(new Request("https://api.evaluation.invalid/v3/pull",{method:"POST",headers:{Origin:site,Authorization:"Bearer "+pilotToken(sub),"Content-Type":"application/json"},body:JSON.stringify({cursor:0,limit:100})}));
+const pilotPage=await request(A);assert.equal(pilotPage.status,200);assert.equal((await pilotPage.json()).cursor,3);
+assert.equal((await request(B)).status,401);assert.equal((await request(A,"https://wrong.invalid")).status,403);
+console.log("Pilot allowlist/origin composition with real restricted PostgreSQL passed");
