@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>Actual SDK browser pilot evaluation</title><iframe id="app" style="width:375px;height:780px"></iframe><script type="module">
+const check=(v,m)=>{if(!v)throw Error(m);};
+const root="../evaluation/supabase/pilot-dist/",key="time-estimate-checker.v1";
+try{
+ localStorage.removeItem(key);
+ const frame=document.querySelector("#app"),loaded=new Promise(r=>frame.onload=r);frame.src=root+"index.html";await loaded;
+ const w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id);
+ check(typeof w.supabase?.createClient==="function","actual local SDK loaded");
+ check($("liveAuthPanel").hidden&&$("liveSyncReview").hidden,"default config disabled");
+ const [{supabaseAuthAdapter},{archiveAdapter},{openOutbox},{browserSessionFence},{mountAuthPanel},{mountSyncReview},{archiveReferenceStore,archiveFetch}]=await Promise.all(["supabase-auth","archive","outbox","session-fence","auth-panel","review-panel"].map(n=>import(root+"sync/"+n+".mjs")).concat(import("../sync/archive-wire.mjs")));
+ const core=w.makeCore(),adapter=archiveAdapter(core),A="11111111-1111-4111-8111-111111111111",email="fixture@example.invalid",url="https://synthetic.supabase.co",issuer=url+"/auth/v1",now=()=>Math.floor(Date.now()/1000);
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]),jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),alg:"ES256",kid:"fixture"};
+ const enc=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),json=x=>enc(new TextEncoder().encode(JSON.stringify(x)));
+ const user={id:A,aud:"authenticated",role:"authenticated",email,app_metadata:{},user_metadata:{},created_at:new Date().toISOString()};
+ let serial=0,token=null,calls=[],apiCalls=0;
+ async function issue(){const body=json({alg:"ES256",kid:"fixture"})+"."+json({iss:issuer,aud:"authenticated",sub:A,iat:now(),exp:now()+300,role:"authenticated",session_id:A,jti:"fixture-"+(++serial)});token=body+"."+enc(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(body))));return {access_token:token,token_type:"bearer",expires_in:300,expires_at:now()+300,refresh_token:"synthetic-refresh-"+serial,user};}
+ const reply=x=>new Response(JSON.stringify(x),{status:200,headers:{"Content-Type":"application/json"}});
+ async function providerFetch(input,init){
+  const req=new Request(input,init),u=new URL(req.url);check(u.origin===url&&req.redirect==="error","pinned HTTP");calls.push(u.pathname);
+  if(u.pathname.endsWith("/.well-known/jwks.json"))return reply({keys:[jwk]});
+  if(u.pathname.endsWith("/otp")){const b=await req.json();check(b.email===email&&b.create_user===false,"OTP request");return reply({});}
+  if(u.pathname.endsWith("/verify")){const b=await req.json();check(b.token==="123456"&&b.email===email,"OTP verify");return reply(await issue());}
+  if(u.pathname.endsWith("/token"))return reply(await issue());
+  if(u.pathname.endsWith("/user")){check(req.headers.get("authorization")==="Bearer "+token,"verified user");return reply(user);}
+  if(u.pathname.endsWith("/logout"))return new Response(null,{status:204});
+  throw Error("unexpected endpoint");
+ }
+ const store=archiveReferenceStore(core),handler=archiveFetch({core,archiveStore:store,verifyIdentity:async t=>t===token?{subject:A}:null});
+ const db=await openOutbox(indexedDB,"pilot-browser-"+crypto.randomUUID());
+ const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:(u,i)=>{apiCalls++;return handler(new Request(u,i));},now});
+ $("title").value="synthetic";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
+ const before=localStorage.getItem(key);$("historyToggle").click();$("deviceTransfer").open=true;
+ // Test-only injection of intercepted HTTP, not the production bootstrap.
+ const panel=w.connectLiveAuth(mountAuthPanel,mountSyncReview,auth),q=s=>$("liveAuthPanel").querySelector(s),b=k=>q('[data-auth="'+k+'"]'),r=k=>$("liveSyncReview").querySelector('[data-action="'+k+'"]');
+ const wait=async(fn,m)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
+ check(!calls.length&&!apiCalls,"no auto request");
+ q("[data-address]").value=email;b("request").click();await wait(()=>!q("[data-code]").hidden&&!b("verify").disabled,"code");
+ q("[data-token]").value="123456";b("verify").click();await wait(()=>r("migration")&&!r("migration").disabled,"login");
+ check(apiCalls===0,"login no upload");
+ r("migration").click();await wait(()=>!r("confirm").disabled,"preview");r("confirm").click();await wait(()=>!r("sync").disabled,"stage");
+ b("refresh").click();await wait(()=>r("sync")&&!r("sync").disabled,"refresh");
+ r("sync").click();await wait(()=>!r("sync").disabled,"sync");check(store.pull(A).changes.length===1&&localStorage.getItem(key)===before,"real SDK and live timer");
+ b("logout").click();await wait(()=>!q("[data-email]").hidden&&!b("request").disabled,"logout");
+ check(auth.current()===null&&$("liveSyncReview").hidden&&calls.includes("/auth/v1/logout"),"logged out");
+ await panel.dispose();db.close();localStorage.removeItem(key);
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script>
