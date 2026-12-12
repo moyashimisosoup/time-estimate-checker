@@ -1,0 +1,54 @@
+// Only the generated synthetic app loads this module. Its existing writer is
+// synchronous, so revalidate and commit within that same lock, not a new store.
+import {contract,preparePreview,checkedInstant} from "./ai-bridge.mjs";
+import {canonical} from "../sync/protocol.mjs";
+if(key!=="tec-ai-ui-evaluation.v1")throw Error("isolated app required");
+let pending=null;
+const input=$("aiDraftInput"),review=$("aiDraftReview"),confirm=$("aiDraftConfirm"),status=$("aiDraftStatus");
+function invalidate(message=""){pending=null;review.hidden=true;confirm.disabled=true;status.textContent=message;}
+const guide=JSON.stringify({...contract,payload:{kind:"retrospective",title:"架空の資料整理",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}},null,2);
+$("aiDraftGuide").onclick=async()=>{try{await navigator.clipboard.writeText("次の形式のJSONのみ出力。過去の作業一件。時刻や時差が不明ならnull、曖昧ならtime_precisionをapproximateまたはunknown。見積もりや実作業時間を推測しない。IDや確認情報を追加しない。例は架空です。\n"+guide);status.textContent="指示文をコピーしました。";}catch{status.textContent="コピーできませんでした。";}};
+$("aiDraftToggle").onclick=()=>{const panel=$("aiDraftPanel");panel.hidden=!panel.hidden;$("aiDraftToggle").setAttribute("aria-expanded",String(!panel.hidden));if(panel.hidden)invalidate();};
+$("aiDraftCancel").onclick=()=>{input.value="";invalidate("取り消しました。記録は変更していません。");};
+input.addEventListener("input",()=>invalidate());
+$("aiDraftPreview").onclick=()=>{
+ invalidate();
+ try{
+  if(!coordinatedWriter)throw Error("lock");
+  restoreCurrent();
+  const p=preparePreview(input.value,C,Date.now());
+  if(p.status!=="ready_for_review"){status.textContent="日時が未確定です。JSONを修正してから再確認してください。";return;}
+  const v=p.preview;
+  pending={source:input.value,snapshot:raw,fingerprint:canonical(v),id:crypto.randomUUID(),expires:Date.now()+300000};
+  $("aiDraftDetails").textContent=[v.title??"名称なし",v.start+" → "+v.end,v.zone,"経過 "+v.elapsed_ms/60000+"分","実作業・中断・事前見積もり：不明"].join("\n");
+  review.hidden=false;confirm.disabled=false;status.textContent="保存前の確認です。まだ記録していません。";
+ }catch{invalidate("入力案または保存状態を確認してください。");}
+};
+confirm.onclick=async()=>{
+ const ticket=pending;
+ if(!ticket||confirm.disabled)return;
+ confirm.disabled=true;
+ let result="保存できませんでした。再確認してください。";
+ withWriter(()=>{
+  try{
+   if(pending!==ticket||input.value!==ticket.source||Date.now()>=ticket.expires)throw Error("expired");
+   restoreCurrent();
+   if(raw!==ticket.snapshot)throw Error("conflict");
+   const p=preparePreview(ticket.source,C,Date.now());
+   if(p.status!=="ready_for_review"||canonical(p.preview)!==ticket.fingerprint)throw Error("changed");
+   const v=p.preview,s=checkedInstant(v.start,v.zone),e=checkedInstant(v.end,v.zone),now=Date.now();
+   const record=C.retrospective(ticket.id,v.title??"",s.instant,e.instant,v.zone,s.offset,now);
+   const plan=C.importPlan({schema_version:1,active:null,records:[record]},state.records);
+   if(plan.add.length!==1||plan.conflict||plan.duplicate||state.active?.id===ticket.id)throw Error("duplicate");
+   const receipts=state.aiDraftReceipts??[];
+   if(!Array.isArray(receipts)||receipts.length>=10000||receipts.some(r=>r?.recordId===ticket.id)||state.records.length>=10000)throw Error("capacity");
+   const receipt={recordId:ticket.id,savedAt:now};
+   if(!save({...state,records:[record,...state.records],aiDraftReceipts:[...receipts,receipt]}))throw Error("save");
+   if(localStorage.getItem(key)!==raw)throw Error("readback");
+   result="1件を保存しました。";
+   input.value="";renderHistory();
+  }catch{}
+ });
+ await writerIdle();
+ if(pending===ticket)invalidate(result);
+};
