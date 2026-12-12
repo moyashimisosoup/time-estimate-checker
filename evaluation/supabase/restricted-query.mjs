@@ -22,7 +22,7 @@ const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const require=(v)=>{if(!v)throw Error("restricted staging database unavailable");};
 export function directPoolOptions({projectUrl,password,ca}){
  const u=new URL(projectUrl);
- require(u.protocol==="https:"&&u.href===u.origin+"/"&&/^[a-z0-9]+\\.supabase\\.co$/.test(u.hostname)&&!u.username&&!u.password&&!u.port);
+ require(u.protocol==="https:"&&u.href===u.origin+"/"&&/^[a-z0-9]+\.supabase\.co$/.test(u.hostname)&&!u.username&&!u.password&&!u.port);
  require(typeof password==="string"&&password.length>=32&&typeof ca==="string"&&ca.includes("-----BEGIN CERTIFICATE-----"));
  return {host:"db."+u.hostname,port:5432,database:"postgres",user:ROLE,password,ssl:{ca,rejectUnauthorized:true},max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000,application_name:"tec-staging-gateway"};
 }
