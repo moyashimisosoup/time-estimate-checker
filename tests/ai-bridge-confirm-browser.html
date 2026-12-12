@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>AI Bridge synthetic local confirmation</title>
+<script type="module">
+import {contract} from "../evaluation/ai-bridge.mjs";
+import {syntheticStore,localDraftController} from "../evaluation/ai-bridge-commit.mjs";
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const frame=document.createElement("iframe");document.body.append(frame);
+const load=()=>new Promise(r=>{frame.onload=r;frame.src="../index.html"});
+try{
+ await load();const w=frame.contentWindow,core=w.makeCore();
+ const now0=Date.parse("2024-01-03T00:00:00Z");let now=now0;
+ const initial={...core.empty(),active:core.start("fixture-active","synthetic running",60000,now0-10000,"Asia/Tokyo",-540)};
+ const raw=JSON.stringify({...contract,payload:{kind:"retrospective",title:"synthetic only",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+ const liveKey="time-estimate-checker.v1",before=localStorage.getItem(liveKey);
+ const a=syntheticStore({storage:localStorage,locks:navigator.locks,initial}),b=syntheticStore({storage:w.localStorage,locks:w.navigator.locks,initial});
+ const controller=store=>localDraftController({core,store,now:()=>now});
+ const x=controller(a),y=controller(b);
+ const p=await x.prepare(raw);assert(a.read().revision===0,"preview no writes");
+ assert((await x.confirm({})).status==="denied","untrusted confirmation");
+ x.cancel();assert((await x.confirm(p.handle)).status==="denied"&&a.read().revision===0,"cancel no writes");
+ const expired=await x.prepare(raw);now+=300000;assert((await x.confirm(expired.handle)).status==="expired"&&a.read().revision===0,"expiry");now=now0;
+ const c1=await x.prepare(raw),c2=await y.prepare(raw);
+ const results=await Promise.all([x.confirm(c1.handle),y.confirm(c2.handle)]);
+ assert(results.filter(r=>r.status==="committed").length===1&&results.filter(r=>r.status==="conflict").length===1,"cross-context race");
+ const saved=a.read();assert(saved.state.records.length===1&&saved.receipts.length===1,"atomic record/receipt");
+ assert(same(saved.state.active,initial.active)&&core.stats(saved.state.records).n===0,"active unchanged and retrospective excluded");
+ const winner=results[0].status==="committed"?x:y,ticket=winner===x?c1:c2,receipt=results.find(r=>r.status==="committed");
+ now+=301000;assert(same(await winner.confirm(ticket.handle),receipt),"same receipt after expiry");now=now0;
+ // Separate confirmed operation with identical fields is intentionally a distinct record.
+ const distinct=await x.prepare(raw);assert((await x.confirm(distinct.handle)).status==="committed"&&a.read().state.records.length===2,"distinct same content");
+ // Simulate a lost acknowledgment after successful local persistence.
+ let lose=true;const lost=controller({read:a.read,transaction:async fn=>{const r=await a.transaction(fn);if(lose){lose=false;throw Error("synthetic response loss")}return r}});
+ const lp=await lost.prepare(raw);assert((await lost.confirm(lp.handle)).status==="failed","no false success");
+ const recovered=await lost.confirm(lp.handle);assert(recovered.status==="committed"&&a.read().state.records.length===3,"retry returns persisted receipt");
+ // Simulate quota failure, then retry against original snapshot.
+ const prior=a.read(),broken=syntheticStore({storage:{getItem:k=>localStorage.getItem(k),setItem:()=>{throw Error("quota")}},locks:navigator.locks,initial});
+ const fail=controller(broken),fp=await fail.prepare(raw);
+ assert((await fail.confirm(fp.handle)).status==="failed"&&same(a.read(),prior),"write failure preserves records and receipts");
+ let rejected=false;try{syntheticStore({storage:localStorage,locks:null,initial})}catch{rejected=true}assert(rejected,"missing lock denied");
+ await load();const reopened=syntheticStore({storage:frame.contentWindow.localStorage,locks:frame.contentWindow.navigator.locks,initial});
+ assert(same(reopened.read(),prior),"reopen persisted record and receipt");
+ assert(localStorage.getItem(liveKey)===before,"live key untouched");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
+</script>

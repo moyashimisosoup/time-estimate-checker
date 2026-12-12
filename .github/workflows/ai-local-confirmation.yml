@@ -1,0 +1,19 @@
+name: AI Bridge local confirmation evaluation
+on:
+  pull_request:
+    paths: ['evaluation/ai-bridge*.mjs', 'tests/ai-bridge-confirm-browser.html', 'tests/outbox_browser.py', '.github/workflows/ai-local-confirmation.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ai-bridge.test.mjs
+      - run: python3 tests/outbox_browser.py ai-bridge-confirm-browser.html
