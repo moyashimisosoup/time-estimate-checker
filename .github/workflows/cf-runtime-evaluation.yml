@@ -1,0 +1,87 @@
+name: Cloudflare local runtime evaluation
+on:
+  pull_request:
+    paths: ['evaluation/cloudflare/**', 'sync/**', 'index.html', '.github/workflows/cf-runtime-evaluation.yml']
+  push:
+    branches: [main]
+    paths: ['evaluation/cloudflare/**', 'sync/**', 'index.html', '.github/workflows/cf-runtime-evaluation.yml']
+permissions:
+  contents: read
+jobs:
+  local-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: evaluation/cloudflare
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+      CLOUDFLARE_API_TOKEN: ''
+      CLOUDFLARE_ACCOUNT_ID: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Verify shared Node JWT and HTTP protocol
+        working-directory: .
+        run: node --test tests/http-sync.test.mjs tests/sync.test.mjs
+      - name: Require exact committed security-reviewed lock
+        run: |
+          test -f package-lock.json
+          echo 'c06fa7a529d2c9d8b2212ae44782a185b96584d726045c1738412860b4f1f05b  package-lock.json' | sha256sum -c -
+      - name: Inspect installed lifecycle scripts without running them
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import fs from "node:fs";
+          const lock=JSON.parse(fs.readFileSync("package-lock.json"));
+          for (const [path,p] of Object.entries(lock.packages)) {
+            if (!p.hasInstallScript) continue;
+            if (!fs.existsSync(path+"/package.json")) {
+              if (!p.optional) throw Error("Missing nonoptional lifecycle package");
+              console.log("Optional platform dependency absent:",path,p.version);
+              continue;
+            }
+            const manifest=JSON.parse(fs.readFileSync(path+"/package.json"));
+            console.log("Lifecycle:",path,p.version,JSON.stringify(manifest.scripts));
+          }
+          JS
+      - name: Audit locked dependencies
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/cf-audit.json"
+          code=$?
+          set -e
+          node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({error:a.error||null,metadata:a.metadata||null,vulnerabilities:a.vulnerabilities||null}));if(a.error||!a.metadata||!a.metadata.vulnerabilities)process.exit(2)' "$RUNNER_TEMP/cf-audit.json"
+          test "$code" -eq 0
+      - name: Install exact reviewed candidate
+        run: |
+          npm ci --no-audit --no-fund
+          echo 'c06fa7a529d2c9d8b2212ae44782a185b96584d726045c1738412860b4f1f05b  package-lock.json' | sha256sum -c -
+          node --version
+          npm ls cf wrangler
+          ./node_modules/.bin/cf --version
+      - name: Generate shared validator and build without credentials
+        run: |
+          node generate-core.mjs
+          ./node_modules/.bin/cf build
+          ./node_modules/.bin/cf deploy --dry-run --no-provision
+      - name: Exercise real local Workers runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/cf dev --port 8787 --ip 127.0.0.1 > "$RUNNER_TEMP/tec-cf.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat "$RUNNER_TEMP/tec-cf.log"' EXIT
+          for i in $(seq 1 60); do
+            if curl --silent --max-time 2 http://127.0.0.1:8787/ -o /dev/null; then break; fi
+            if ! kill -0 "$server" 2>/dev/null; then exit 1; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail-with-body --max-time 30 http://127.0.0.1:8787/__evaluation > "$RUNNER_TEMP/tec-cf-result.json" || { cat "$RUNNER_TEMP/tec-cf-result.json"; exit 1; }
+          cat "$RUNNER_TEMP/tec-cf-result.json"
+          node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(x.ok!==true||x.checks.length!==12)process.exit(1)' "$RUNNER_TEMP/tec-cf-result.json"
