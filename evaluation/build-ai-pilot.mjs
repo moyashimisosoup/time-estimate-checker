@@ -25,5 +25,15 @@ replaceOnce('if(save({...state,records:[...state.records,...plan.add],','if(save
 replaceOnce('+"件を追加しました。競合・同一記録は変更していません。";','+"件、AI入力保存情報 "+plan.receiptAdd.length+"件を追加しました。競合・同一記録は変更していません。";');
 replaceOnce('<p id="aiDraftStatus" role="status" class="history-note"></p>','<p id="aiDraftStatus" role="status" class="history-note"></p><p id="aiReceiptSummary" class="history-note"></p>');
 replaceOnce('<div id="aiExportPanel" class="record-edit ai-export" hidden>','<div id="aiExportPanel" class="record-edit ai-export" hidden><section><h3>集計だけをAIに渡す</h3><p class="history-note">作業名・個別記録・正確な日時は含めません。少数の記録は集計を抑止します。匿名性を保証するものではありません。</p><label for="aiAggregatePeriod">期間</label><select id="aiAggregatePeriod"><option value="7">7日間</option><option value="30" selected>30日間</option><option value="90">90日間</option></select><button id="aiAggregatePreview" type="button">集計内容を確認</button><pre id="aiAggregateDetails" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre><button id="aiAggregateDownload" type="button" disabled>確認した集計を出力</button><p id="aiAggregateStatus" role="status" class="history-note"></p></section>');
+replaceOnce('<button id="retroToggle"','<button id="aiNextToggle" type="button" aria-expanded="false" aria-controls="aiNextPanel">AIと相談した次の作業</button><button id="retroToggle"');
+replaceOnce('<section id="aiDraftPanel"',`<section id="aiNextPanel" class="record-edit" hidden>
+<h3>次の作業の入力案</h3><p class="history-note">タイマーは自動開始しません。見積もりは自分で決めてください。</p>
+<button id="aiNextGuide" type="button">AIへの指示文をコピー</button>
+<label for="aiNextInput">1. JSONを貼り付ける</label><textarea id="aiNextInput" rows="5" maxlength="65536" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<button id="aiNextPreview" type="button">2. 入力案を確認</button>
+<div id="aiNextReview" hidden><p id="aiNextSuggestion" class="history-note"></p><label for="aiNextTitle">作業名（任意）</label><input id="aiNextTitle" maxlength="200"><label for="aiNextMinutes">自分で決めた見積もり（分・任意）</label><input id="aiNextMinutes" type="number" min="1" max="10080" step="1" inputmode="numeric"><p class="history-note">現在の開始欄を置き換えます。開始は通常画面で行います。</p><button id="aiNextApply" type="button" disabled>3. 開始欄に反映</button></div>
+<button id="aiNextCancel" type="button">取り消す</button><p id="aiNextStatus" role="status" class="history-note"></p></section><section id="aiDraftPanel"`);
+replaceOnce('<pre id="aiAggregateDetails" hidden','<dl id="aiAggregateHuman" hidden class="history-note"></dl><details id="aiAggregateRaw" hidden><summary>実際に出力するJSON</summary><pre id="aiAggregateDetails" hidden');
+replaceOnce('</pre><button id="aiAggregateDownload"','</pre></details><button id="aiAggregateDownload"');
 if(html.includes('key="time-estimate-checker.v1"')||html.includes('trialPrefix="time-estimate-checker.prediction-trial.v1."'))throw Error("live key");
 writeFileSync(new URL("../tests/ai-pilot-generated.html",import.meta.url),html);
