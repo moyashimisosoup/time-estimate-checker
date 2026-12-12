@@ -10,7 +10,7 @@ export function supabaseAuthAdapter({createClient,projectUrl,publishableKey,base
  ok(typeof publishableKey==="string"&&/^sb_publishable_[A-Za-z0-9_-]{10,200}$/.test(publishableKey),"publishable key required");
  ok(typeof createClient==="function"&&typeof providerFetch==="function"&&typeof apiFetch==="function"&&typeof sessionFence?.rotate==="function"&&typeof sessionFence?.isCurrent==="function","missing authentication adapter");
  const api=new URL(baseUrl);
- ok(api.protocol==="https:"&&api.pathname==="/"&&!api.username&&!api.password&&!api.search&&!api.hash&&api.origin!==project.origin,"invalid sync endpoint");
+ ok(api.protocol==="https:"&&!api.username&&!api.password&&!api.search&&!api.hash&&(api.pathname==="/"&&api.origin!==project.origin||api.origin===project.origin&&api.pathname==="/functions/v1/tec-staging-sync/"),"invalid sync endpoint");
  const issuer=project.origin+"/auth/v1",audience="authenticated";
  const boundedFetch=(input,init={})=>{
   const target=new URL(typeof input==="string"||input instanceof URL?input:input.url);
