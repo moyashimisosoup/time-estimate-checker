@@ -33,7 +33,7 @@ jobs:
         run: |
           echo 'c9aee9fc73cd70473cd297d2a91c5c29da511b08421c62569d33044844a4372d  package-lock.json' | sha256sum -c -
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          sha256sum package-lock.json
+          echo 'c06fa7a529d2c9d8b2212ae44782a185b96584d726045c1738412860b4f1f05b  package-lock.json' | sha256sum -c -
           node --input-type=module <<'JS'
           import fs from "node:fs";
           const lock=JSON.parse(fs.readFileSync("package-lock.json"));
@@ -46,7 +46,7 @@ jobs:
             licenses[v.license]=(licenses[v.license]||0)+1;
           }
           console.log("AF_LICENSES",JSON.stringify(licenses));
-          const ws=selected.filter(([p])=>p.endsWith("/ws"));
+          const ws=selected.filter(([p])=>p.endsWith("node_modules/ws"));
           if(ws.length!==1||ws[0][1].version!=="8.23.1")throw Error("Unexpected ws candidate");
           if(selected.filter(([p])=>p.endsWith("/workerd")).length!==1)throw Error("Duplicate workerd");
           const b=fs.readFileSync("package-lock.json").toString("base64");
