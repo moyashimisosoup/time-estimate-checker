@@ -1,8 +1,10 @@
 // Only the generated synthetic app loads this module. Its existing writer is
 // synchronous, so revalidate and commit within that same lock, not a new store.
-import {contract,preparePreview,checkedInstant} from "./ai-bridge.mjs";
+import {contract,preparePreview,checkedInstant,analysisPreview} from "./ai-bridge.mjs";
 import {canonical} from "../sync/protocol.mjs";
+import {receiptPlan,checkedReceipts} from "./ai-receipt-plan.mjs";
 if(key!=="tec-ai-ui-evaluation.v1")throw Error("isolated app required");
+globalThis.aiReceiptPlan=receiptPlan;
 let pending=null;
 const input=$("aiDraftInput"),review=$("aiDraftReview"),confirm=$("aiDraftConfirm"),status=$("aiDraftStatus");
 function invalidate(message=""){pending=null;review.hidden=true;confirm.disabled=true;status.textContent=message;}
@@ -40,15 +42,40 @@ confirm.onclick=async()=>{
    const record=C.retrospective(ticket.id,v.title??"",s.instant,e.instant,v.zone,s.offset,now);
    const plan=C.importPlan({schema_version:1,active:null,records:[record]},state.records);
    if(plan.add.length!==1||plan.conflict||plan.duplicate||state.active?.id===ticket.id)throw Error("duplicate");
-   const receipts=state.aiDraftReceipts??[];
+   const receipts=checkedReceipts(state);
    if(!Array.isArray(receipts)||receipts.length>=10000||receipts.some(r=>r?.recordId===ticket.id)||state.records.length>=10000)throw Error("capacity");
    const receipt={recordId:ticket.id,savedAt:now};
    if(!save({...state,records:[record,...state.records],aiDraftReceipts:[...receipts,receipt]}))throw Error("save");
    if(localStorage.getItem(key)!==raw)throw Error("readback");
    result="1件を保存しました。";
-   input.value="";renderHistory();
+   input.value="";renderHistory();showReceiptSummary();
   }catch{}
  });
  await writerIdle();
  if(pending===ticket)invalidate(result);
+};
+
+function showReceiptSummary(){
+ try{restoreCurrent();const rs=checkedReceipts(state);$("aiReceiptSummary").textContent=rs.length?"この端末の保存領域にAI入力保存情報 "+rs.length+"件があります（復元分を含む）。":"AI入力保存情報はありません。";}
+ catch{$("aiReceiptSummary").textContent="保存情報を確認できません。";}
+}
+showReceiptSummary();
+// Local projection only; download exactly the previewed aggregate, not a new query.
+let aggregate=null;
+function clearAggregate(message=""){aggregate=null;$("aiAggregateDetails").hidden=true;$("aiAggregateDownload").disabled=true;$("aiAggregateStatus").textContent=message;}
+$("aiAggregatePeriod").onchange=()=>clearAggregate();
+$("aiAggregatePreview").onclick=()=>{
+ clearAggregate();
+ try{restoreCurrent();const days=Number($("aiAggregatePeriod").value),t=Date.now(),packet=analysisPreview(C,state.records,{days,now:t});
+  aggregate={raw,days,expires:t+300000,text:JSON.stringify(packet,null,2)};
+  $("aiAggregateDetails").textContent=aggregate.text;$("aiAggregateDetails").hidden=false;
+  $("aiAggregateDownload").disabled=packet.status!=="aggregate_preview";
+  $("aiAggregateStatus").textContent=packet.status==="aggregate_preview"?"この内容だけを書き出します。外部送信は行いません。":"分析対象が少ないため集計を出力しません。";
+ }catch{clearAggregate("保存状態を確認してください。");}
+};
+$("aiAggregateDownload").onclick=()=>{
+ try{restoreCurrent();if(!aggregate||aggregate.raw!==raw||aggregate.days!==Number($("aiAggregatePeriod").value)||Date.now()>=aggregate.expires)throw Error("stale");
+  download("time-estimate-ai-aggregate.json",aggregate.text,"application/json");
+  $("aiAggregateStatus").textContent="確認した集計を出力しました。共有先はご自身で選んでください。";
+ }catch{clearAggregate("記録または期間が変わりました。再確認してください。");}
 };
