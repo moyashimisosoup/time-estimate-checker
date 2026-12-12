@@ -32,3 +32,5 @@ AIの文言やタイトル中の命令を実行しない。textContent等で表�
 
 ## E2a: 承認後の隔離合成実モデル評価（2026-12-13 JST）
 App Factory共通契約 [PR #63](https://github.com/moyashimisosoup/app-factory/pull/63) 固定HEAD e4813d13978268e53a4c357a5e26233eb0d20053、APP-040 [PR #8](https://github.com/moyashimisosoup/weather-wellness-checker/pull/8) HEAD 59e1f81275c48862714c6766aad499c9e0bf2d07 を照合。共通envelope単件を先行し、複数件・prospective・実確定は保留。evaluation/ai-bridge.mjs は本番index.htmlに接続せず、既存テストと同じ方法でmakeCoreを注入。実retrospective/importPlanで候補検証、statsの既存定義で7/30/90日の集計候補を生成。作業名・個票・正確な日時・IDを集計に含めず、5件未満の対象または完了件数は集計を抑止（匿名性の保証ではない）。分析対象と期間は本人選択を前提。事後記録は見積・実作業・中断をnullに維持、タイマー操作不可。通常UI・同期・永続store・公開設定を変更しない。独立に記述した厳格JSON scannerと日時検査をAPP-040の同等境界と比較する。共通SDK/汎用schema validator/永続transaction/実AI接続ではない。schemaと例はevaluation配下、試験は node --test tests/ai-bridge.test.mjs。CI成功と移植性・正式採用は区別する。
+
+共通境界の固定合成fixture：[App Factory正本](https://github.com/moyashimisosoup/app-factory/blob/08f595db5eba5ad9bed157b4c2f85e5224c0fb88/evaluation/ai-bridge/lexical-vectors.synthetic.json) blob `abd6af1686d5183908de122faa463c52bd49b887`（31ケース）。評価用に同一JSONを配置しCIで実adapterを検証する。アプリコードの複製・本番SDK導入ではない。権利確認・汎用schema検証・永続保存・実環境検収は別。

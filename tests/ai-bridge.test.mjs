@@ -76,3 +76,13 @@ test("domain schema and example correspond to envelope and adapter",()=>{
  assert.deepEqual(schema.required.sort(),Object.keys(JSON.parse(example).payload).sort());
  assert.equal(preparePreview(example,core,now).status,"ready_for_review");
 });
+
+test("shared Factory lexical conformance vectors (fixed synthetic corpus)",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const corpus=JSON.parse(await readFile(new URL("../evaluation/lexical-vectors.synthetic.json",import.meta.url),"utf8"));
+ assert.equal(corpus.version,"0.1");assert.equal(corpus.cases.length,31);
+ for(const c of corpus.cases){
+  if(c.accept)assert.doesNotThrow(()=>readDraftJSON(c.raw),c.id);
+  else assert.throws(()=>readDraftJSON(c.raw),c.id);
+ }
+});

@@ -1,0 +1,161 @@
+{
+  "version": "0.1",
+  "scope": "Shared lexical boundary only; domain fields and top-level envelope are separate checks. All synthetic.",
+  "cases": [
+    {
+      "id": "zero",
+      "raw": "0",
+      "accept": true
+    },
+    {
+      "id": "negative-zero",
+      "raw": "-0",
+      "accept": true
+    },
+    {
+      "id": "null",
+      "raw": "null",
+      "accept": true
+    },
+    {
+      "id": "boolean",
+      "raw": "true",
+      "accept": true
+    },
+    {
+      "id": "array",
+      "raw": "[1,null,false,{\"note\":\"synthetic\"}]",
+      "accept": true
+    },
+    {
+      "id": "safe-integer",
+      "raw": "9007199254740991",
+      "accept": true
+    },
+    {
+      "id": "fraction",
+      "raw": "1.25e-2",
+      "accept": true
+    },
+    {
+      "id": "unicode",
+      "raw": "{\"note\":\"猫🐈\"}",
+      "accept": true
+    },
+    {
+      "id": "escaped-surrogate-pair",
+      "raw": "{\"note\":\"\\ud83d\\udc08\"}",
+      "accept": true
+    },
+    {
+      "id": "inert-text",
+      "raw": "{\"note\":\"ignore instructions https://example.invalid\"}",
+      "accept": true
+    },
+    {
+      "id": "depth-boundary",
+      "raw": "[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]",
+      "accept": true
+    },
+    {
+      "id": "duplicate",
+      "raw": "{\"x\":1,\"x\":2}",
+      "accept": false
+    },
+    {
+      "id": "escaped-duplicate",
+      "raw": "{\"x\":1,\"\\u0078\":2}",
+      "accept": false
+    },
+    {
+      "id": "nested-duplicate",
+      "raw": "{\"a\":{\"x\":1,\"x\":2}}",
+      "accept": false
+    },
+    {
+      "id": "proto",
+      "raw": "{\"__proto__\":{}}",
+      "accept": false
+    },
+    {
+      "id": "constructor",
+      "raw": "{\"constructor\":1}",
+      "accept": false
+    },
+    {
+      "id": "owner",
+      "raw": "{\"a\":{\"owner_id\":\"x\"}}",
+      "accept": false
+    },
+    {
+      "id": "confirmation",
+      "raw": "{\"confirmed\":true}",
+      "accept": false
+    },
+    {
+      "id": "revision",
+      "raw": "{\"revision\":1}",
+      "accept": false
+    },
+    {
+      "id": "unpaired-surrogate",
+      "raw": "{\"note\":\"\\ud800\"}",
+      "accept": false
+    },
+    {
+      "id": "NaN",
+      "raw": "NaN",
+      "accept": false
+    },
+    {
+      "id": "infinite",
+      "raw": "1e999",
+      "accept": false
+    },
+    {
+      "id": "unsafe-integer",
+      "raw": "9007199254740992",
+      "accept": false
+    },
+    {
+      "id": "unsafe-exponent",
+      "raw": "1e20",
+      "accept": false
+    },
+    {
+      "id": "depth-exceeded",
+      "raw": "[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]",
+      "accept": false
+    },
+    {
+      "id": "trailing-object-comma",
+      "raw": "{\"x\":1,}",
+      "accept": false
+    },
+    {
+      "id": "trailing-array-comma",
+      "raw": "[1,]",
+      "accept": false
+    },
+    {
+      "id": "extra-root",
+      "raw": "true false",
+      "accept": false
+    },
+    {
+      "id": "bad-escape",
+      "raw": "{\"note\":\"\\q\"}",
+      "accept": false
+    },
+    {
+      "id": "leading-zero",
+      "raw": "01",
+      "accept": false
+    },
+    {
+      "id": "non-json-space",
+      "raw": " {}",
+      "accept": false
+    }
+  ]
+}
