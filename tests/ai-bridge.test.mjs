@@ -86,3 +86,16 @@ test("shared Factory lexical conformance vectors (fixed synthetic corpus)",async
   else assert.throws(()=>readDraftJSON(c.raw),c.id);
  }
 });
+
+test("prospective candidate keeps user estimate, AI suggestion and unknown distinct",async()=>{
+ const {nextContract,nextPreview,aggregateLabels}=await import("../evaluation/ai-prospective.mjs");
+ const p={kind:"prospective",title:"synthetic",minutes:45,estimate_source:"ai_suggestion"};
+ const raw=(patch={},env={})=>JSON.stringify({...nextContract,payload:{...p,...patch},...env});
+ assert.deepEqual(nextPreview(raw()),{title:"synthetic",minutes:45,estimate_source:"ai_suggestion"});
+ assert.equal(nextPreview(raw({estimate_source:"user"})).estimate_source,"user");
+ assert.equal(nextPreview(raw({minutes:null,estimate_source:"unknown"})).minutes,null);
+ for(const patch of [{minutes:0},{minutes:10081},{minutes:1.5},{minutes:"45"},{minutes:null},{estimate_source:"unknown"},{estimate_source:"confirmed"},{id:"x"},{title:"x".repeat(201)},{kind:"retrospective"}])assert.throws(()=>nextPreview(raw(patch)));
+ assert.throws(()=>nextPreview(raw({},{operation:"start"})));
+ assert.throws(()=>nextPreview(raw({},{schema_version:"0.2"})));
+ assert.equal(aggregateLabels({status:"insufficient_sample"})[0][1],"分析対象が5件未満です");
+});
