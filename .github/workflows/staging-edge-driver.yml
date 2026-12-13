@@ -102,11 +102,8 @@ jobs:
           bundle="$RUNNER_TEMP/tec-disabled-edge-bundle"
           node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle"
           cd "$bundle"
-          deno cache --config deno.json index.ts smoke.mjs
+          deno cache --config deno.json --frozen index.ts smoke.mjs
           test -s deno.lock
+          test "$(git hash-object deno.lock)" = 0c2fc47485d7e10ce3e52128f93e0484974e6f40
           deno check --config deno.json --frozen index.ts
           deno run --config deno.json --frozen --cached-only --allow-env --allow-read smoke.mjs
-          echo DENO_LOCK_BEGIN
-          base64 -w0 deno.lock
-          echo
-          echo DENO_LOCK_END
