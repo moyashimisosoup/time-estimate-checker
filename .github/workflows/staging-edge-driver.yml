@@ -100,7 +100,7 @@ jobs:
         run: |
           set -eu
           bundle="$RUNNER_TEMP/tec-disabled-edge-bundle"
-          node build-edge-bundle.mjs "$bundle"
+          node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle"
           cd "$bundle"
           deno cache --config deno.json index.ts smoke.mjs
           test -s deno.lock
