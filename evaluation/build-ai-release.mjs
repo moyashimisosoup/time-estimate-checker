@@ -29,6 +29,10 @@ for(const [button,id] of [["aiDraftGuide","aiDraftGuideText"],["aiNextGuide","ai
  const tag='<button id="'+button+'" type="button">AIへの指示文をコピー</button>';
  html=rep(html,tag,tag+'<textarea id="'+id+'" aria-label="コピー用のAI指示文" readonly hidden rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea>');
 }
+// Carry provenance through manual transfer; block update while draft is open.
+html=rep(html,'const patch={schema_version:1,active:null,records:source.records,predictionTrials:trials};','const patch={schema_version:1,active:null,records:source.records,predictionTrials:trials,aiDraftReceipts:globalThis.aiReceiptPlan(source,{records:[]},{add:source.records,sameIds:[]}).receiptAdd};');
+html=rep(html,'if(!$("retroPanel").hidden||','if(!$("aiDraftPanel").hidden||!$("aiNextPanel").hidden||!$("retroPanel").hidden||');
+html=rep(html,'const backup=JSON.stringify(snapshot,null,2);','globalThis.aiReceiptPlan(snapshot,{records:[]},{add:snapshot.records,sameIds:[]});const backup=JSON.stringify(snapshot,null,2);');
 const form=html.match(/<form id="form"[\s\S]*?<\/form>/)?.[0],base=read("../index.html").match(/<form id="form"[\s\S]*?<\/form>/)?.[0];
 if(!form||form!==base)throw Error("initial form changed");
 if(/<script[^>]+\bsrc\s*=/i.test(html))throw Error("external script not permitted");
