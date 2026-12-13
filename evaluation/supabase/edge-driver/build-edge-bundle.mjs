@@ -22,7 +22,8 @@ const html=readFileSync(resolve(root,"index.html"),"utf8");
 const matches=[...html.matchAll(/<script id="core">([\s\S]*?)<\/script>/g)];
 if(matches.length!==1)throw Error("unexpected core boundary");
 write("core.mjs",matches[0][1]+"\nexport {makeCore};\n");
-write("deno.json",JSON.stringify({nodeModulesDir:"none",lock:"deno.lock"},null,2)+"\n");
+write("deno.json",JSON.stringify({nodeModulesDir:"none",lock:{path:"deno.lock",frozen:true}},null,2)+"\n");
+write("deno.lock",readFileSync(resolve(root,"evaluation/supabase/edge-driver/deno.lock"),"utf8"));
 write("gateway.mjs",`// Composition only; constructing a pool does not initiate database traffic.
 import pg from "npm:pg@8.23.1";
 import {makeCore} from "./core.mjs";
@@ -52,4 +53,4 @@ try{
  console.log("Bundle composed; disabled routes tested without network or credentials.");
 }finally{await close();}
 `);
-console.log("Disabled Edge bundle generated; not deployed. Generate and review Deno lock before hosted upload.");
+console.log("Disabled Edge bundle generated; not deployed. Uses the committed reviewed Deno lock.");
