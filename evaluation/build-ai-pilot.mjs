@@ -11,7 +11,7 @@ replaceOnce('<div id="retroPanel"',`<section id="aiDraftPanel" class="record-edi
 <h3>AI入力案（隔離試作）</h3><p class="history-note">合成データだけでお試しください。外部通信は行いません。</p>
 <button id="aiDraftGuide" type="button">AIへの指示文をコピー</button>
 <label for="aiDraftInput">1. JSONを貼り付ける</label>
-<textarea id="aiDraftInput" rows="6" maxlength="65536" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<textarea id="aiDraftInput" rows="6" maxlength="65536" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
 <button id="aiDraftPreview" type="button">2. 内容を確認</button>
 <div id="aiDraftReview" hidden><h3>記録する内容</h3><pre id="aiDraftDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre><p class="history-note">事後記録です。見積もり精度の分析には含まれません。</p><button id="aiDraftConfirm" class="primary" type="button" disabled>3. 確認して保存</button></div>
 <button id="aiDraftCancel" type="button">取り消す</button><p id="aiDraftStatus" role="status" class="history-note"></p></section><div id="retroPanel"`);
@@ -29,7 +29,7 @@ replaceOnce('<button id="retroToggle"','<button id="aiNextToggle" type="button" 
 replaceOnce('<section id="aiDraftPanel"',`<section id="aiNextPanel" class="record-edit" hidden>
 <h3>次の作業の入力案</h3><p class="history-note">タイマーは自動開始しません。見積もりは自分で決めてください。</p>
 <button id="aiNextGuide" type="button">AIへの指示文をコピー</button>
-<label for="aiNextInput">1. JSONを貼り付ける</label><textarea id="aiNextInput" rows="5" maxlength="65536" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<label for="aiNextInput">1. JSONを貼り付ける</label><textarea id="aiNextInput" rows="5" maxlength="65536" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
 <button id="aiNextPreview" type="button">2. 入力案を確認</button>
 <div id="aiNextReview" hidden><p id="aiNextSuggestion" class="history-note"></p><label for="aiNextTitle">作業名（任意）</label><input id="aiNextTitle" maxlength="200"><label for="aiNextMinutes">自分で決めた見積もり（分・任意）</label><input id="aiNextMinutes" type="number" min="1" max="10080" step="1" inputmode="numeric"><p class="history-note">現在の開始欄を置き換えます。開始は通常画面で行います。</p><button id="aiNextApply" type="button" disabled>3. 開始欄に反映</button></div>
 <button id="aiNextCancel" type="button">取り消す</button><p id="aiNextStatus" role="status" class="history-note"></p></section><section id="aiDraftPanel"`);
