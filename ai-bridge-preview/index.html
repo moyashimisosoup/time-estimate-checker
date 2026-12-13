@@ -108,7 +108,7 @@ body{background:radial-gradient(ellipse at 8% 0%,var(--slate) 0%,transparent 52%
 @media(min-width:640px){#historyPanel .log-times.has-pause{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .result-status .result-natural{max-width:180px;text-align:right;color:var(--ink);font-size:11px}
 @media(max-width:360px){#historyPanel .analysis-nav{gap:4px;padding:4px}#historyPanel .analysis-nav button{font-size:11px}}
-</style></head><body><aside id="previewNotice" role="note" style="padding:10px 14px;background:#fff5dc;color:#604600;font:13px/1.55 system-ui;text-align:center"><strong>AI Bridge 試験版 v0.6.5-preview</strong><br>合成データ推奨・保存はこのブラウザ内のみ・外部AIへの自動送信／クラウド同期なし。<br>通常版とは別の保存キーを使用します。同じGitHub Pagesドメイン上の試験用ページです。<br><a href="../" style="color:inherit">通常版に戻る</a></aside><main>
+</style></head><body><aside id="previewNotice" role="note" style="padding:10px 14px;background:#fff5dc;color:#604600;font:13px/1.55 system-ui;text-align:center"><strong>AI Bridge 試験版 v0.6.5-preview.2</strong><br>合成データ推奨・保存はこのブラウザ内のみ・外部AIへの自動送信／クラウド同期なし。<br>通常版とは別の保存キーを使用します。同じGitHub Pagesドメイン上の試験用ページです。<br><a href="../" style="color:inherit">通常版に戻る</a></aside><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
 <label class="sr-only" for="title">何をしますか？</label><input id="title" list="titles" maxlength="200" placeholder="何をしますか？" autocomplete="off"><datalist id="titles"></datalist>
@@ -137,18 +137,18 @@ body{background:radial-gradient(ellipse at 8% 0%,var(--slate) 0%,transparent 52%
 <div class="region-back"><button type="button" data-analysis-jump="overview">概要へ戻る ↑</button></div></section><section class="analysis-region" id="forecast" aria-labelledby="forecastHeading"><div class="analysis-section-head"><h3 tabindex="-1" id="forecastHeading">予測と検証</h3><small>全期間の記録</small></div><article class="dash-card prediction-card"><h3>次の見積もりの参考</h3><p class="card-kicker">過去の記録を使った補正の試算</p><div class="prediction-inputs"><div><label for="predictTitle">作業名（任意）</label><input id="predictTitle" list="titles" maxlength="200" placeholder="指定なし＝全体"></div><div><label for="predictMinutes">自分の見積もり（分）</label><input id="predictMinutes" type="number" min="1" max="10080" value="30" inputmode="numeric"></div></div><div id="predictionOutput" class="prediction-output"></div><button id="trialStart" type="button" disabled>この見積もりで計測し、予測も記録</button><p id="trialStatus" class="history-note" role="status"></p><details class="detail"><summary>実際に記録した予測の評価</summary><div id="trialSummary"></div><p class="history-note">全期間。このボタンで始めた計測だけを評価します。当初の見積もりのまま開始し、補正値は参考として保存。予測記録は通常のJSON出力・取り込みにも含まれます。端末間の自動同期はまだありません。</p><button id="trialExport" type="button">予測記録をJSON出力</button></details><details class="detail"><summary>過去データでの予測精度</summary><div id="backtestOutput" class="history-note"></div></details><p class="history-note">全期間の完了済み・訂正なしの対象記録を利用。補正は自動適用しません。80%点は保証ではありません。</p></article><div class="region-back"><button type="button" data-analysis-jump="overview">概要へ戻る ↑</button></div></section><section class="analysis-region" id="archive" aria-labelledby="archiveHeading"><div class="analysis-section-head"><h3 tabindex="-1" id="archiveHeading">記録管理</h3><small>一覧：選択した期間 ／ 出力：全期間</small></div><div class="history-toolbar"><button id="aiDraftToggle" type="button" aria-expanded="false" aria-controls="aiDraftPanel">AI入力案を取り込む</button><button id="aiNextToggle" type="button" aria-expanded="false" aria-controls="aiNextPanel">AIと相談した次の作業</button><button id="retroToggle" type="button" aria-expanded="false">＋ あとから記録</button></div><section id="aiNextPanel" class="record-edit" hidden>
 <h3>次の作業の入力案</h3><p class="history-note">タイマーは自動開始しません。見積もりは自分で決めてください。</p>
 <button id="aiNextGuide" type="button">AIへの指示文をコピー</button><textarea id="aiNextGuideText" aria-label="コピー用のAI指示文" readonly hidden rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
-<label for="aiNextInput">1. JSONを貼り付ける</label><textarea id="aiNextInput" rows="5" maxlength="65536" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<label for="aiNextInput">1. JSONを貼り付ける</label><textarea id="aiNextInput" rows="5" maxlength="65536" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
 <button id="aiNextPreview" type="button">2. 入力案を確認</button>
 <div id="aiNextReview" hidden><p id="aiNextSuggestion" class="history-note"></p><label for="aiNextTitle">作業名（任意）</label><input id="aiNextTitle" maxlength="200"><label for="aiNextMinutes">自分で決めた見積もり（分・任意）</label><input id="aiNextMinutes" type="number" min="1" max="10080" step="1" inputmode="numeric"><p class="history-note">現在の開始欄を置き換えます。開始は通常画面で行います。</p><button id="aiNextApply" type="button" disabled>3. 開始欄に反映</button></div>
 <button id="aiNextCancel" type="button">取り消す</button><p id="aiNextStatus" role="status" class="history-note"></p></section><section id="aiDraftPanel" class="record-edit" hidden>
 <h3>AIから事後記録を取り込む</h3><p class="history-note">AIが作った入力案を確認してから保存します。外部通信は行いません。</p>
 <button id="aiDraftGuide" type="button">AIへの指示文をコピー</button><textarea id="aiDraftGuideText" aria-label="コピー用のAI指示文" readonly hidden rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
 <label for="aiDraftInput">1. JSONを貼り付ける</label>
-<textarea id="aiDraftInput" rows="6" maxlength="65536" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<textarea id="aiDraftInput" rows="6" maxlength="65536" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
 <button id="aiDraftPreview" type="button">2. 内容を確認</button>
 <div id="aiDraftReview" hidden><h3>記録する内容</h3><pre id="aiDraftDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre><p class="history-note">事後記録です。見積もり精度の分析には含まれません。</p><button id="aiDraftConfirm" class="primary" type="button" disabled>3. 確認して保存</button></div>
 <button id="aiDraftCancel" type="button">取り消す</button><p id="aiDraftStatus" role="status" class="history-note"></p><p id="aiReceiptSummary" class="history-note"></p></section><div id="retroPanel" class="record-edit" hidden><label for="retroTitle">作業名（任意）</label><input id="retroTitle" maxlength="200" placeholder="作業名"><label for="retroStart">開始日時</label><input id="retroStart" type="datetime-local"><label for="retroEnd">終了日時</label><input id="retroEnd" type="datetime-local"><p class="history-note">あとからの記録は見積もり精度には含めません。実作業・中断時間は不明として扱います。</p><button id="retroSave" class="primary" type="button">保存</button><p id="retroError" role="status" class="error"></p></div><article class="dash-card log-card"><div class="log-top"><h3>記録一覧</h3><div class="history-actions"><button id="csv" type="button">CSV出力</button><button id="json" type="button">JSON出力</button><button id="aiExportToggle" type="button" aria-expanded="false" aria-controls="aiExportPanel">自分のAIで分析する</button><button id="restoreToggle" type="button" aria-expanded="false" aria-controls="restorePanel">記録を取り込む</button></div></div><p class="history-note">出力：全期間 · ブラウザ内保存</p><div id="aiExportPanel" class="record-edit ai-export" hidden><section><h3>集計だけをAIに渡す</h3><p class="history-note">作業名・個別記録・正確な日時は含めません。少数の記録は集計を抑止します。匿名性を保証するものではありません。</p><label for="aiAggregatePeriod">期間</label><select id="aiAggregatePeriod"><option value="7">7日間</option><option value="30" selected>30日間</option><option value="90">90日間</option></select><button id="aiAggregatePreview" type="button">集計内容を確認</button><dl id="aiAggregateHuman" hidden class="history-note"></dl><details id="aiAggregateRaw" hidden><summary>実際に出力するJSON</summary><pre id="aiAggregateDetails" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre></details><button id="aiAggregateDownload" type="button" disabled>確認した集計を出力</button><p id="aiAggregateStatus" role="status" class="history-note"></p></section><h3>AIに渡す分析資料</h3><p class="history-note">全期間の完了記録と、分析の目的・データの読み方・分析指示をまとめたMarkdownを出力します。外部AIへの自動送信は行いません。</p><label class="ai-check"><input type="checkbox" id="aiIncludeNames">作業名をそのまま含める</label><p class="history-note">初期設定は同名の作業を同じ番号に置換。日付・開始時間帯・所要時間は残ります。完全な匿名化ではありません。AIへ渡す前に内容を確認してください。</p><div class="history-actions"><button type="button" id="aiPrompt">指示文のみ出力</button><button type="button" id="aiCopy">指示文をコピー</button><button type="button" id="aiPacket" class="ai-primary">指示文＋記録を出力</button></div><p id="aiStatus" role="status" class="history-note"></p></div><div id="restorePanel" class="record-edit" hidden><h3>JSON記録の取り込み</h3><p class="history-note">このアプリのJSON出力から完了記録と予測記録を追加します。予測記録だけのJSONも取り込めます。既存記録は上書きしません。取り込み前に両方の記録を比較します。稼働中のタイマーを含むファイルは完了後に再出力してください。</p><input id="restoreFile" type="file" accept=".json,application/json" aria-label="記録JSON"><p id="restoreStatus" class="history-note" role="status"></p><button id="restoreApply" type="button" disabled>確認して追加</button></div><details class="detail" id="deviceTransfer"><summary>端末間で記録を移す</summary><p class="history-note" id="syncConnectionNote">自動同期は未接続です。完了した記録をJSONで別の端末に移せます。</p><p class="history-note">作業名・日時・見積もり・実績を含みます。保存先や共有先に注意してください。計測中のタイマーは移動しません。</p><div class="history-actions"><button type="button" id="transferExport">移動用JSONを保存</button><button type="button" id="transferImport">別の端末の記録を追加</button></div><p id="transferStatus" class="history-note" role="status"></p><div id="liveAuthPanel" hidden></div><div id="liveSyncReview" hidden></div></details><ul id="records"></ul></article><div class="region-back"><button type="button" data-analysis-jump="overview">概要へ戻る ↑</button></div></section></section>
-<p id="message" role="status"></p><footer>v0.6.5-preview · この端末に保存 · 同期なし</footer></main>
+<p id="message" role="status"></p><footer>v0.6.5-preview.2 · この端末に保存 · 同期なし</footer></main>
 <script id="core">
 function makeCore(){
   const empty=()=>({schema_version:1,active:null,records:[]});
@@ -589,7 +589,7 @@ function download(name,content,type){const url=URL.createObjectURL(new Blob([con
 $("csv").onclick=()=>download("time-estimates.csv","\ufeff"+C.csv(state.records),"text/csv;charset=utf-8");$("json").onclick=()=>{const data=readTrials();if(data.error||data.damaged){warn("予測記録に読取不可または競合があります。計測記録のみを出力しました。元の保存内容は変更していません。");const {predictionTrials,...timer}=state;download("time-estimates-timer-only.json",JSON.stringify(timer,null,2),"application/json");return;}download("time-estimates.json",JSON.stringify({...state,predictionTrials:data.trials},null,2),"application/json");};
 selectionSummary();render();setInterval(tick,250);
 </script><script id="aiBridgeBundle">(()=>{
-const {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview}=(()=>{
+const {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview,normalizeDraftPaste}=(()=>{
 // Synthetic-only AI Bridge evaluation. Not imported by index.html.
 // The caller injects the existing makeCore() implementation; no storage or network.
 const contract=Object.freeze({contract_version:"0.1",app_id:"time-estimate-checker",
@@ -645,6 +645,36 @@ function readDraftJSON(raw){
  token=next();value(0);require(token===null,"invalid_json");return JSON.parse(raw);
 }
 
+// Clipboard adapter only. The shared JSON contract remains strict.
+// Repair paired typographic delimiters, never replace quotation marks inside
+// an already-valid ASCII-delimited JSON string. Ambiguous strings fail closed.
+function normalizeDraftPaste(raw){
+ require(typeof raw==="string"&&new TextEncoder().encode(raw).length<=65536,"size");
+ let text=raw;
+ const fence=/^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*$/i.exec(text);
+ if(fence)text=fence[1];
+ try{readDraftJSON(text);return {text,changed:text!==raw};}
+ catch(e){if(e.message!=="invalid_json"||!/[“”]/.test(text))throw e;}
+ let out="",i=0;
+ while(i<text.length){
+  const c=text[i++];
+  if(c==="”")throw Error("paste_quotes");
+  if(c!=='"'&&c!=="“"){out+=c;continue;}
+  const smart=c==="“",end=smart?"”":'"';out+='"';
+  let closed=false;
+  while(i<text.length){
+   const ch=text[i++];
+   if(ch==="\\"){require(i<text.length,"paste_quotes");out+=ch+text[i++];continue;}
+   if(ch===end){out+='"';closed=true;break;}
+   if(smart&&(ch==="“"||ch==='"'))throw Error("paste_quotes");
+   out+=ch;
+  }
+  require(closed,"paste_quotes");
+ }
+ readDraftJSON(out);
+ return {text:out,changed:out!==raw};
+}
+
 // Validate real calendar date, explicit offset and IANA-zone wall time.
 // Both endpoints checked independently for DST; the app records start offset.
 function checkedInstant(s,zone){
@@ -697,7 +727,7 @@ function analysisPreview(core,records,{days,now}){
   limitations:["descriptive_only","recorded_elapsed_not_actual_work","exclusions_follow_existing_engine","not_anonymous"]};
 }
 
-return {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview};
+return {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview,normalizeDraftPaste};
 })();
 const {nextContract,nextPreview,aggregateLabels}=(()=>{
 // Separate prospective candidate schema. Never creates a timer or writes storage.
@@ -870,6 +900,13 @@ async function copyGuide(id,text){
 
 if(!["tec-ai-ui-evaluation.v1","time-estimate-checker.v1"].includes(key))throw Error("unexpected app key");
 globalThis.aiReceiptPlan=receiptPlan;
+function pasteError(e){
+ const messages={invalid_json:"JSONの形式が正しくありません。AI回答のコードブロック全体をコピーしてください。",paste_quotes:"引用符の組み合わせを判定できません。半角の引用符を使ったJSONを貼り付けてください。",duplicate_or_reserved:"重複項目または使用できない項目があります。AIに指示文どおりのJSONを再作成させてください。",size:"入力が長すぎます。1件分のJSONを貼り付けてください。",depth:"JSONの構造が深すぎます。",number:"数値の形式を確認してください。",unicode:"文字の形式を確認してください。",contract:"このアプリ・操作の指定と一致しません。対応するAI指示文を使ってください。",payload:"入力項目または値が指示文と一致しません。",title:"作業名は200文字以内にしてください。",precision:"時刻の確かさを確認してください。",time_type:"日時・タイムゾーンの形式を確認してください。",time:"日時・タイムゾーンの形式を確認してください。",calendar:"実在する日付・時刻を指定してください。",offset:"時差の形式を確認してください。",zone_offset:"タイムゾーンと時差が一致しません。",instant:"日時を確認してください。",source:"見積もりの出所と時間の指定が一致しません。",active:"計測を完了してから次の作業を取り込んでください。",lock:"このブラウザでは安全なAI保存に対応していません。"};
+ if(Object.hasOwn(messages,e?.message))return messages[e.message];
+ if(e instanceof RangeError)return "タイムゾーンの指定を確認してください。";
+ if(e?.message==="開始・終了日時を確認してください。"||e?.message==="別の画面で記録が更新されました。再読み込みしてから取り込んでください。")return e.message;
+ return "入力案または保存状態を確認してください。";
+}
 let pending=null;
 const input=$("aiDraftInput"),review=$("aiDraftReview"),confirm=$("aiDraftConfirm"),status=$("aiDraftStatus");
 function invalidate(message=""){pending=null;review.hidden=true;confirm.disabled=true;status.textContent=message;}
@@ -880,7 +917,7 @@ function sameExisting(v){
  return state.records.some(r=>r.status==="completed"&&r.startAt===start&&r.endAt===end&&r.title===(v.title??"").trim());
 }
 const guide=JSON.stringify({...contract,payload:{kind:"retrospective",title:"架空の資料整理",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}},null,2);
-$("aiDraftGuide").onclick=async()=>{try{await copyGuide("aiDraftGuideText","次の形式のJSONのみ出力。過去の作業一件。時刻や時差が不明ならnull、曖昧ならtime_precisionをapproximateまたはunknown。見積もりや実作業時間を推測しない。IDや確認情報を追加しない。例は架空です。\n"+guide);status.textContent="指示文をコピーしました。";}catch{status.textContent="下の指示文を選択してコピーしてください。";}};
+$("aiDraftGuide").onclick=async()=>{try{await copyGuide("aiDraftGuideText","次の形式のJSONのみ出力。JSONコードブロックを使い、引用符は半角の二重引用符にしてください。過去の作業一件。時刻や時差が不明ならnull、曖昧ならtime_precisionをapproximateまたはunknown。見積もりや実作業時間を推測しない。IDや確認情報を追加しない。例は架空です。\n"+guide);status.textContent="指示文をコピーしました。";}catch{status.textContent="下の指示文を選択してコピーしてください。";}};
 $("aiDraftToggle").onclick=()=>{const panel=$("aiDraftPanel");panel.hidden=!panel.hidden;$("aiDraftToggle").setAttribute("aria-expanded",String(!panel.hidden));if(panel.hidden)invalidate();};
 $("aiDraftCancel").onclick=()=>{input.value="";invalidate("取り消しました。記録は変更していません。");};
 input.addEventListener("input",()=>invalidate());
@@ -889,14 +926,14 @@ $("aiDraftPreview").onclick=()=>{
  try{
   if(!coordinatedWriter&&!isolatedDesktop){invalidate("このブラウザでは安全な保存に対応していません。通常の事後記録をご利用ください。");return;}
   restoreCurrent();
-  const p=preparePreview(input.value,C,Date.now());
+  const normalized=normalizeDraftPaste(input.value);const p=preparePreview(normalized.text,C,Date.now());
   if(p.status!=="ready_for_review"){status.textContent="日時が未確定です。JSONを修正してから再確認してください。";return;}
   const v=p.preview;
   if(sameExisting(v)){invalidate("同じ作業名・開始・終了日時の記録が既にあります。履歴を確認してください。");return;}
   pending={source:input.value,snapshot:raw,fingerprint:canonical(v),id:crypto.randomUUID(),expires:Date.now()+300000};
   $("aiDraftDetails").textContent=[v.title??"名称なし",v.start+" → "+v.end,v.zone,"経過 "+v.elapsed_ms/60000+"分","実作業・中断・事前見積もり：不明"].join("\n");
-  review.hidden=false;confirm.disabled=false;status.textContent="保存前の確認です。まだ記録していません。";
- }catch{invalidate("入力案または保存状態を確認してください。");}
+  review.hidden=false;confirm.disabled=false;status.textContent=(normalized.changed?"コピー時の形式を整えました。内容をご確認ください。":"保存前の確認です。")+"まだ記録していません。";
+ }catch(e){invalidate(pasteError(e));}
 };
 confirm.onclick=async()=>{
  const ticket=pending;
@@ -908,7 +945,7 @@ confirm.onclick=async()=>{
    if((!coordinatedWriter&&!isolatedDesktop)||pending!==ticket||input.value!==ticket.source||Date.now()>=ticket.expires)throw Error("expired");
    restoreCurrent();
    if(raw!==ticket.snapshot)throw Error("conflict");
-   const p=preparePreview(ticket.source,C,Date.now());
+   const p=preparePreview(normalizeDraftPaste(ticket.source).text,C,Date.now());
    if(p.status!=="ready_for_review"||canonical(p.preview)!==ticket.fingerprint)throw Error("changed");
    if(sameExisting(p.preview))throw Error("existing");
    const v=p.preview,s=checkedInstant(v.start,v.zone),e=checkedInstant(v.end,v.zone),now=Date.now();
@@ -960,19 +997,19 @@ function clearNext(message=""){nextTicket=null;$("aiNextReview").hidden=true;nex
 $("aiNextToggle").onclick=()=>{const panel=$("aiNextPanel");panel.hidden=!panel.hidden;$("aiNextToggle").setAttribute("aria-expanded",String(!panel.hidden));if(panel.hidden)clearNext();};
 $("aiNextCancel").onclick=()=>{nextInput.value="";clearNext("取り消しました。開始欄は変更していません。");};
 nextInput.addEventListener("input",()=>clearNext());
-$("aiNextGuide").onclick=async()=>{const example={...nextContract,payload:{kind:"prospective",title:"架空の資料整理",minutes:45,estimate_source:"ai_suggestion"}};try{await copyGuide("aiNextGuideText","次の作業一件についてJSONだけを返してください。minutesは1〜10080の整数またはnull。本人が明示した見積もりだけuser、AIの提案はai_suggestion、不明はminutes:null・unknown。実行や確定の指示を付けないでください。例：\n"+JSON.stringify(example,null,2));$("aiNextStatus").textContent="指示文をコピーしました。";}catch{$("aiNextStatus").textContent="下の指示文を選択してコピーしてください。";}};
+$("aiNextGuide").onclick=async()=>{const example={...nextContract,payload:{kind:"prospective",title:"架空の資料整理",minutes:45,estimate_source:"ai_suggestion"}};try{await copyGuide("aiNextGuideText","次の作業一件についてJSONだけを返してください。JSONコードブロックを使い、引用符は半角の二重引用符にしてください。minutesは1〜10080の整数またはnull。本人が明示した見積もりだけuser、AIの提案はai_suggestion、不明はminutes:null・unknown。実行や確定の指示を付けないでください。例：\n"+JSON.stringify(example,null,2));$("aiNextStatus").textContent="指示文をコピーしました。";}catch{$("aiNextStatus").textContent="下の指示文を選択してコピーしてください。";}};
 $("aiNextPreview").onclick=()=>{
  clearNext();
  try{
   restoreCurrent();if(state.active)throw Error("active");
-  const p=nextPreview(nextInput.value);
+  const normalized=normalizeDraftPaste(nextInput.value);const p=nextPreview(normalized.text);
   nextTicket={source:nextInput.value,raw,title:$("title").value,selection:canonical(selection),lastId:last?.id??null,expires:Date.now()+300000};
   $("aiNextTitle").value=p.title??"";
   // Never prefill an AI's suggested estimate as the person's own estimate.
   $("aiNextMinutes").value=p.estimate_source==="user"?String(p.minutes):"";
   $("aiNextSuggestion").textContent=p.estimate_source==="ai_suggestion"?"AIの提案："+p.minutes+"分（参考値。採用する場合も自分で入力してください。）":p.estimate_source==="user"?"本人の見積もりとして入力案に記載："+p.minutes+"分（確認してください。）":"見積もりは未指定です。";
-  $("aiNextReview").hidden=false;nextApply.disabled=false;
- }catch{clearNext("計測を完了するか、入力案・保存状態を確認してください。");}
+  $("aiNextReview").hidden=false;nextApply.disabled=false;if(normalized.changed)$("aiNextStatus").textContent="コピー時の形式を整えました。内容をご確認ください。";
+ }catch(e){clearNext(pasteError(e));}
 };
 nextApply.onclick=()=>{
  const t=nextTicket;if(!t||nextApply.disabled)return;
