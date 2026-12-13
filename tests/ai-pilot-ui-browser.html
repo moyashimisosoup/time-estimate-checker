@@ -1,0 +1,122 @@
+<!doctype html><meta charset="utf-8"><title>AI pilot UI test</title>
+<script type="module">
+import {contract} from "../evaluation/ai-bridge.mjs";
+import {nextContract,nextPreview,aggregateLabels} from "../evaluation/ai-prospective.mjs";
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
+const load=()=>new Promise(r=>{frame.onload=r;frame.src="ai-pilot-generated.html"});
+const key="tec-ai-ui-evaluation.v1",live="time-estimate-checker.v1";
+const raw=JSON.stringify({...contract,payload:{kind:"retrospective",title:"架空の資料整理 <img src=x>",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+const secondRaw=raw.replaceAll("2024-01-02","2024-01-03"),thirdRaw=raw.replaceAll("2024-01-02","2024-01-04");
+try{
+ const liveBefore=localStorage.getItem(live);
+ await load();let w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id);
+ for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
+ assert($("aiDraftToggle").onclick,"module mounted");
+ $("historyToggle").click();$("aiDraftToggle").click();
+ assert(!$("aiDraftPanel").hidden,"panel open");
+ const paste=(s=raw)=>{$("aiDraftInput").value=s;$("aiDraftInput").dispatchEvent(new w.Event("input"));$("aiDraftPreview").click();};
+ const commit=async()=>{$("aiDraftConfirm").click();await w.writerIdle();await new Promise(r=>setTimeout(r,0));};
+ paste();assert(!$("aiDraftReview").hidden&&!$("aiDraftConfirm").disabled,"preview");
+ assert($("aiDraftDetails").textContent.includes("30分")&&!$("aiDraftDetails").querySelector("img"),"duration and inert text");
+ assert(localStorage.getItem(key)===null,"preview no write");
+ $("aiDraftCancel").click();assert($("aiDraftConfirm").disabled&&localStorage.getItem(key)===null,"cancel");
+ paste(raw.replace('"exact"','"unknown"'));assert($("aiDraftConfirm").disabled,"unknown blocked");
+ paste();$("aiDraftInput").dispatchEvent(new w.Event("input"));assert($("aiDraftConfirm").disabled,"edit invalidates");
+ paste();const realNow=w.Date.now,expiry=realNow()+300001;w.Date.now=()=>expiry;
+ await commit();w.Date.now=realNow;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"expired preview cannot save");
+ paste();const original=w.Storage.prototype.setItem;w.Storage.prototype.setItem=function(){throw Error("quota")};
+ await commit();w.Storage.prototype.setItem=original;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"quota no false success");
+ paste();await commit();let stored=JSON.parse(localStorage.getItem(key));assert(stored.records.length===1&&stored.aiDraftReceipts.length===1&&stored.records[0].id===stored.aiDraftReceipts[0].recordId,"same-key record receipt");
+ assert(stored.records[0].wall===1800000&&w.makeCore().stats(stored.records).n===0,"retrospective excluded");
+ assert($("aiDraftStatus").textContent==="1件を保存しました。","confirmed status");
+ await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate click");
+ paste(secondRaw);const prev=localStorage.getItem(key);localStorage.setItem(key,JSON.stringify({...stored,records:[...stored.records]} ,null,2));
+ await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"external state change blocked");
+ await load();w=frame.contentWindow;d=w.document;
+ assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt reopen");
+ assert(localStorage.getItem(live)===liveBefore,"live untouched");
+ for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
+ $("historyToggle").click();$("aiDraftToggle").click();paste();assert($("aiDraftConfirm").disabled&&$("aiDraftStatus").textContent.includes("既にあります"),"restart duplicate prevented");
+ $("aiDraftToggle").click();assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"mobile width");
+
+ // Actual JSON download, restore into empty isolated storage, then repeat.
+ let captured;
+ w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
+ $("json").click();const backup=JSON.parse(await captured.text());
+ assert(backup.aiDraftReceipts.length===1,"backup contains receipt");
+ localStorage.removeItem(key);await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("restoreToggle").click();
+ async function choose(payload){
+  const dt=new w.DataTransfer();dt.items.add(new w.File([JSON.stringify(payload)],"synthetic.json",{type:"application/json"}));
+  $("restoreFile").files=dt.files;$("restoreFile").dispatchEvent(new w.Event("change"));
+  for(let i=0;i<100&&!$("restoreStatus").textContent;i++)await new Promise(r=>setTimeout(r,20));
+ }
+ await choose(backup);assert(!$("restoreApply").disabled&&$("restoreStatus").textContent.includes("AI入力保存情報：追加 1件"),"receipt restore preview");
+ $("restoreApply").click();await w.writerIdle();
+ let restored=JSON.parse(localStorage.getItem(key));assert(restored.records.length===1&&restored.aiDraftReceipts.length===1,"restore atomic");
+ await choose(backup);assert($("restoreApply").disabled,"repeat restore");
+ await choose({...backup,aiDraftReceipts:[{...backup.aiDraftReceipts[0],savedAt:0}]});assert($("restoreApply").disabled,"invalid receipt denied");
+ // Old v1 backup imports records but does not invent confirmation metadata.
+ const legacy={...backup};delete legacy.aiDraftReceipts;
+ localStorage.removeItem(key);await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("restoreToggle").click();
+ await choose(legacy);$("restoreApply").click();await w.writerIdle();
+ restored=JSON.parse(localStorage.getItem(key));assert(restored.records.length===1&&restored.aiDraftReceipts.length===0,"old backup");
+ await choose(backup);assert(!$("restoreApply").disabled,"receipt-only additive restore");$("restoreApply").click();await w.writerIdle();
+ assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt restored for identical record");
+ // Aggregate preview and actual export, plus active timer and frozen prediction preserved.
+ const core=w.makeCore(),now=Date.now(),records=Array.from({length:5},(_,i)=>{const t=now-(i+1)*86400000;return core.transition(core.start("agg"+i,"private-fixture-title",60000,t,"Asia/Tokyo",-540),"complete",t+120000);});
+ const active=core.start("running-fixture","private active",60000,now-10000,"Asia/Tokyo",-540);
+ const trial=core.makeTrial(active.id,active.initialEstimateMs,active.startAt,{p50:120000,p80:180000,n:5,scope:"all"});
+ localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)),records:[...restored.records,...records],active,predictionTrials:[trial]}));
+ await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("aiExportToggle").click();
+ $("aiAggregatePreview").click();let projected=JSON.parse($("aiAggregateDetails").textContent);
+ assert($("aiAggregateHuman").textContent.includes("200%")&&!$("aiAggregateRaw").open,"human readable and raw collapsed");
+ assert(projected.eligible_count===5&&projected.metrics.median_ratio===2&&!JSON.stringify(projected).includes("private"),"aggregate correct and minimal");
+ w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
+ $("aiAggregateDownload").click();assert(await captured.text()===$("aiAggregateDetails").textContent,"exact aggregate export");
+ $("aiAggregatePeriod").value="7";$("aiAggregatePeriod").dispatchEvent(new w.Event("change"));assert($("aiAggregateDownload").disabled,"period invalidates");
+ $("aiDraftToggle").click();paste(secondRaw);await commit();const final=JSON.parse(localStorage.getItem(key));
+ assert(JSON.stringify(final.active)===JSON.stringify(active)&&JSON.stringify(final.predictionTrials)===JSON.stringify([trial]),"running timer and frozen prediction unchanged");
+ assert(final.aiDraftReceipts.length===2&&final.records.length===7,"new retrospective during active");
+ assert(localStorage.getItem(live)===liveBefore,"live unchanged after all operations");
+
+ const suggestion=JSON.stringify({...nextContract,payload:{kind:"prospective",title:"架空の次の作業",minutes:45,estimate_source:"ai_suggestion"}});
+ const own=JSON.stringify({...nextContract,payload:{kind:"prospective",title:"自分の作業",minutes:30,estimate_source:"user"}});
+ function next(s){$("aiNextInput").value=s;$("aiNextInput").dispatchEvent(new w.Event("input"));$("aiNextPreview").click();}
+ $("aiNextToggle").click();next(suggestion);assert($("aiNextApply").disabled,"active timer blocks prefill");
+ $("finish").click();await w.writerIdle();$("again").click();$("aiNextPanel").hidden=true;$("aiNextToggle").click();
+ const noWrite=localStorage.getItem(key);
+ next(suggestion);assert(!$("aiNextApply").disabled&&$("aiNextMinutes").value===""&&$("aiNextSuggestion").textContent.includes("45分"),"AI proposal not user's estimate");
+ $("aiNextCancel").click();assert($("aiNextApply").disabled&&localStorage.getItem(key)===noWrite,"cancel no writes");
+ next(own);assert($("aiNextMinutes").value==="30","explicit user estimate preview");
+ $("title").value="existing";$("aiNextApply").click();assert($("aiNextApply").disabled&&$("title").value==="existing","changed setup rejected");
+ next(suggestion);$("aiNextMinutes").value="25";$("aiNextTitle").value="確認済みの作業";$("aiNextApply").click();
+ assert($("title").value==="確認済みの作業"&&$("estimateText").textContent.includes("25")&&$("historyPanel").hidden,"prefill normal timer");
+ assert(localStorage.getItem(key)===noWrite&&$("running").hidden,"prefill no write or automatic start");
+ $("form").dispatchEvent(new w.Event("submit",{cancelable:true}));await w.writerIdle();
+ const started=JSON.parse(localStorage.getItem(key));assert(started.active.initialEstimateMs===1500000&&started.active.title==="確認済みの作業","ordinary explicit start");
+ assert(JSON.stringify(started.predictionTrials)===JSON.stringify([trial]),"frozen prediction unchanged");
+ assert(localStorage.getItem(live)===liveBefore,"production still untouched");
+ // Two independent top-level browsing contexts, driven by the test harness.
+ const peers=[window.open("ai-pilot-generated.html","_blank"),window.open("ai-pilot-generated.html","_blank")];
+ try{
+  assert(peers.every(Boolean),"two top-level windows");
+  for(const peer of peers){
+   for(let i=0;i<200&&!peer.document.getElementById("aiDraftToggle")?.onclick;i++)await new Promise(r=>setTimeout(r,20));
+   const p=id=>peer.document.getElementById(id);
+   assert(p("aiDraftToggle")?.onclick,"peer ready");
+   p("historyToggle").click();p("aiDraftToggle").click();p("aiDraftInput").value=thirdRaw;p("aiDraftInput").dispatchEvent(new peer.Event("input"));p("aiDraftPreview").click();
+   assert(!p("aiDraftConfirm").disabled,"peer reviewed same revision");
+  }
+  const before=JSON.parse(localStorage.getItem(key));
+  peers.forEach(p=>p.document.getElementById("aiDraftConfirm").click());
+  await Promise.all(peers.map(p=>p.writerIdle()));await new Promise(r=>setTimeout(r,50));
+  const after=JSON.parse(localStorage.getItem(key));
+  assert(after.records.length===before.records.length+1&&after.aiDraftReceipts.length===before.aiDraftReceipts.length+1,"two top-level windows one commit");
+  assert(JSON.stringify(after.active)===JSON.stringify(before.active)&&JSON.stringify(after.predictionTrials)===JSON.stringify(before.predictionTrials),"concurrent save preserves running timer");
+  const messages=peers.map(p=>p.document.getElementById("aiDraftStatus").textContent);assert(messages.filter(x=>x==="1件を保存しました。").length===1,"one success report");
+ }finally{peers.forEach(p=>p?.close());}
+ assert(localStorage.getItem(live)===liveBefore,"live untouched after concurrent test");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
+</script>

@@ -1,7 +1,7 @@
 name: AI Bridge local confirmation evaluation
 on:
   pull_request:
-    paths: ['evaluation/ai-bridge*.mjs', 'tests/ai-bridge-confirm-browser.html', 'tests/outbox_browser.py', '.github/workflows/ai-local-confirmation.yml']
+    paths: ['evaluation/ai-bridge*.mjs', 'evaluation/ai-prospective.mjs', 'evaluation/ai-receipt-plan.mjs', 'evaluation/*draft.schema.json', 'tests/ai-bridge.test.mjs', 'evaluation/*ai-pilot*.mjs', 'tests/ai-pilot-ui-browser.html', 'tests/ai-bridge-confirm-browser.html', 'tests/outbox_browser.py', '.github/workflows/ai-local-confirmation.yml']
 permissions:
   contents: read
 jobs:
@@ -17,3 +17,6 @@ jobs:
           node-version: '22'
       - run: node --test tests/ai-bridge.test.mjs
       - run: python3 tests/outbox_browser.py ai-bridge-confirm-browser.html
+
+      - run: node evaluation/build-ai-pilot.mjs
+      - run: python3 tests/outbox_browser.py ai-pilot-ui-browser.html
