@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview} from "../evaluation/ai-bridge.mjs";
+import {contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview,normalizeDraftPaste} from "../evaluation/ai-bridge.mjs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const core=runInNewContext(html.match(/<script id="core">([\s\S]*?)<\/script>/)[1]+";makeCore()");
 const now=Date.parse("2024-01-03T00:00:00Z");
@@ -98,4 +98,19 @@ test("prospective candidate keeps user estimate, AI suggestion and unknown disti
  assert.throws(()=>nextPreview(raw({},{operation:"start"})));
  assert.throws(()=>nextPreview(raw({},{schema_version:"0.2"})));
  assert.equal(aggregateLabels({status:"insufficient_sample"})[0][1],"分析対象が5件未満です");
+});
+
+test("clipboard-only smart quotes repair; strict contract unchanged",()=>{
+ const plain=raw({title:"架空の作業（2回目）",end:"2024-01-02T14:14:00+09:00"});
+ const smart=plain.replace(/"([^"]*)"/g,"“$1”");
+ assert.throws(()=>readDraftJSON(smart));
+ assert.equal(normalizeDraftPaste(smart).text,plain);
+ assert.equal(preparePreview(normalizeDraftPaste(smart).text,core,now).preview.elapsed_ms,240000);
+ const curlyTitle=raw({title:"引用“そのまま”"});
+ assert.deepEqual(normalizeDraftPaste(curlyTitle),{text:curlyTitle,changed:false});
+ const mixed=smart.replace("“架空の作業（2回目）”",JSON.stringify("引用“そのまま”"));
+ assert.equal(JSON.parse(normalizeDraftPaste(mixed).text).payload.title,"引用“そのまま”");
+ const fence=String.fromCharCode(96).repeat(3);
+ assert.equal(normalizeDraftPaste(fence+"json\n"+smart+"\n"+fence).text,plain);
+ for(const bad of ['{“a”:1,“a”:2}','{“__proto__”:1}','{“x”:“unterminated}','{“x”:“ambiguous “quote””}','{“x”:1,}','prefix '+smart])assert.throws(()=>normalizeDraftPaste(bad));
 });

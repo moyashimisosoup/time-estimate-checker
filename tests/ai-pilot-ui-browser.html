@@ -27,7 +27,8 @@ try{
  await commit();w.Date.now=realNow;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"expired preview cannot save");
  paste();const original=w.Storage.prototype.setItem;w.Storage.prototype.setItem=function(){throw Error("quota")};
  await commit();w.Storage.prototype.setItem=original;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"quota no false success");
- paste();await commit();let stored=JSON.parse(localStorage.getItem(key));assert(stored.records.length===1&&stored.aiDraftReceipts.length===1&&stored.records[0].id===stored.aiDraftReceipts[0].recordId,"same-key record receipt");
+ paste("{“a”:1,“a”:2}");assert($("aiDraftConfirm").disabled&&$("aiDraftStatus").textContent.includes("重複"),"smart quote duplicate refused");
+ const smart=raw.replace(/"([^"]*)"/g,"“$1”");paste(smart);assert(!$("aiDraftConfirm").disabled&&$("aiDraftStatus").textContent.includes("形式を整えました"),"mobile smart quotes preview");assert(localStorage.getItem(key)===null,"normalized preview no write");await commit();let stored=JSON.parse(localStorage.getItem(key));assert(stored.records.length===1&&stored.aiDraftReceipts.length===1&&stored.records[0].id===stored.aiDraftReceipts[0].recordId,"same-key record receipt");
  assert(stored.records[0].wall===1800000&&w.makeCore().stats(stored.records).n===0,"retrospective excluded");
  assert($("aiDraftStatus").textContent==="1件を保存しました。","confirmed status");
  await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate click");

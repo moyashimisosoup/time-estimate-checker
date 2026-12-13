@@ -467,6 +467,34 @@ internal sealed class TimerWindow : Form
             if (finish != "true") throw new InvalidOperationException("finish/storage");
             for (int i = 0; i < 30 && TopMost; i++) await Task.Delay(100);
             if (TopMost || mini) throw new InvalidOperationException("restore window");
+            // Only the generated AI release candidate exposes these controls.
+            if (await core.ExecuteScriptAsync("Boolean(document.getElementById('aiBridgeBundle'))") == "true")
+            {
+                var ai = await core.ExecuteScriptAsync("""
+                    (() => {
+                      const $=id=>document.getElementById(id);
+                      if (!$("aiDraftToggle")?.onclick || !isolatedDesktop) return false;
+                      $("historyToggle").click();$("aiDraftToggle").click();
+                      $("aiDraftGuide").click();
+                      if (!$("aiDraftGuideText").value.includes("tec.retrospective-draft")) return false;
+                      $("aiDraftInput").value=JSON.stringify({contract_version:"0.1",app_id:"time-estimate-checker",schema_id:"tec.retrospective-draft",schema_version:"0.1",operation:"create_draft",payload:{kind:"retrospective",title:"synthetic AI",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+                      $("aiDraftPreview").click();
+                      if ($("aiDraftConfirm").disabled) return false;
+                      $("aiDraftConfirm").click();
+                      const s=JSON.parse(localStorage.getItem("time-estimate-checker.v1"));
+                      return s.active===null && s.records.length===2 && s.records[0].title==="synthetic AI" && s.aiDraftReceipts.length===1 && s.aiDraftReceipts[0].recordId===s.records[0].id;
+                    })()
+                    """);
+                if (ai != "true") throw new InvalidOperationException("AI WebView2 save");
+                var aiBackup = await core.ExecuteScriptAsync("""
+                    (() => {
+                      document.getElementById("aiDraftToggle").click();
+                      const b=prepareUpdateBackup();
+                      return b.ok && JSON.parse(b.backup).aiDraftReceipts.length===1;
+                    })()
+                    """);
+                if (aiBackup != "true") throw new InvalidOperationException("AI WebView2 backup");
+            }
             ExitCode = 0;
             Close();
         }

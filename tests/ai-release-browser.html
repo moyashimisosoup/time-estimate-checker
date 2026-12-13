@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>AI release migration and rollback</title>
+<script type="module">
+import {contract} from "../evaluation/ai-bridge.mjs";
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
+const load=src=>new Promise(r=>{frame.onload=r;frame.src=src});
+const key="time-estimate-checker.v1";
+let w,d;const $=id=>d.getElementById(id);
+const mount=async src=>{await load(src);w=frame.contentWindow;d=w.document;};
+const raw=JSON.stringify({...contract,payload:{kind:"retrospective",title:"synthetic imported task",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+try{
+ await mount("../index.html");
+ const core=w.makeCore(),now=Date.now(),started=core.start("legacy-task","legacy",60000,now-120000,"Asia/Tokyo",-540),old=core.transition(started,"complete",now-60000),active=core.start("legacy-active","in progress",120000,now-10000,"Asia/Tokyo",-540);
+ const oldTrial=core.makeTrial(old.id,old.initialEstimateMs,old.startAt,{p50:60000,p80:120000,n:5,scope:"all"});
+ const trialKey="time-estimate-checker.prediction-trial.v1."+old.id;
+ const original=JSON.stringify({schema_version:1,records:[old],active});
+ localStorage.setItem(key,original);localStorage.setItem(trialKey,JSON.stringify(oldTrial));
+ await mount("ai-release-generated.html");
+ assert(localStorage.getItem(key)===original,"upgrade never writes on open");
+ assert(!d.querySelector("script[src]")&&!d.querySelector("link[rel=stylesheet]"),"standalone assets");
+ assert($("aiDraftToggle").onclick&&$("aiNextToggle").onclick&&!$("historyPanel").hidden===false,"AI ready, initial history closed");
+ assert(!$("running").hidden,"legacy active resumed");
+ $("historyToggle").click();$("aiDraftToggle").click();
+ assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"narrow mobile no horizontal overflow");
+ // Explicit guide fallback works even where the clipboard is unavailable.
+ Object.defineProperty(w.navigator,"clipboard",{configurable:true,value:{writeText:()=>Promise.reject(Error("denied"))}});
+ await $("aiDraftGuide").onclick();
+ assert(!$("aiDraftGuideText").hidden&&$("aiDraftGuideText").readOnly&&$("aiDraftGuideText").value.includes("tec.retrospective-draft")&&$("aiDraftStatus").textContent.includes("選択"),"manual copy fallback");
+ $("aiDraftInput").value=raw;$("aiDraftInput").dispatchEvent(new w.Event("input"));$("aiDraftPreview").click();assert(!$("aiDraftConfirm").disabled,"preview");
+ $("aiDraftConfirm").click();await w.writerIdle();await new Promise(r=>setTimeout(r,0));
+ const added=JSON.parse(localStorage.getItem(key));assert(added.records.length===2&&added.records[1].id===old.id&&added.aiDraftReceipts.length===1,"add alongside legacy");
+ assert(JSON.stringify(added.active)===JSON.stringify(active)&&localStorage.getItem(trialKey)===JSON.stringify(oldTrial),"legacy active and trial intact");
+ let captured;w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
+ $("transferExport").click();const transfer=JSON.parse(await captured.text());
+ assert(transfer.active===null&&transfer.records.length===2&&transfer.aiDraftReceipts.length===1&&transfer.predictionTrials.length===1,"manual transfer preserves provenance");
+ await mount("../index.html");assert(!$("running").hidden,"rollback resumes timer");
+ $("finish").click();await w.writerIdle();const rolled=JSON.parse(localStorage.getItem(key));
+ assert(rolled.active===null&&rolled.records.length===3&&JSON.stringify(rolled.aiDraftReceipts)===JSON.stringify(added.aiDraftReceipts),"old version ordinary write preserves extension");
+ await mount("ai-release-generated.html");$("historyToggle").click();$("aiDraftToggle").click();
+ $("aiDraftInput").value=raw;$("aiDraftPreview").click();assert($("aiDraftConfirm").disabled&&$("aiDraftStatus").textContent.includes("既にあります"),"repeat blocked after rollback");
+ assert(!w.prepareUpdateBackup().ok,"open AI draft blocks updater");
+ $("aiDraftToggle").click();const backup=w.prepareUpdateBackup();assert(backup.ok&&JSON.parse(backup.backup).aiDraftReceipts.length===1,"update backup includes receipt");
+ frame.width="1280";frame.height="900";await new Promise(r=>setTimeout(r,50));
+ assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"desktop width");
+ assert(localStorage.getItem("tec-ai-ui-evaluation.v1")===null,"candidate uses only original key");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
+</script>

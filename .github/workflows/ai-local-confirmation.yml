@@ -1,7 +1,7 @@
 name: AI Bridge local confirmation evaluation
 on:
   pull_request:
-    paths: ['evaluation/ai-bridge*.mjs', 'evaluation/ai-prospective.mjs', 'evaluation/ai-receipt-plan.mjs', 'evaluation/*draft.schema.json', 'tests/ai-bridge.test.mjs', 'evaluation/*ai-pilot*.mjs', 'tests/ai-pilot-ui-browser.html', 'tests/ai-bridge-confirm-browser.html', 'tests/outbox_browser.py', '.github/workflows/ai-local-confirmation.yml']
+    paths: ['evaluation/ai-bridge*.mjs', 'evaluation/ai-prospective.mjs', 'evaluation/ai-receipt-plan.mjs', 'evaluation/*draft.schema.json', 'tests/ai-bridge.test.mjs', 'evaluation/*ai-pilot*.mjs', 'tests/ai-pilot-ui-browser.html', 'tests/ai-release-browser.html', 'evaluation/build-ai-release.mjs', 'index.html', 'tests/ai-bridge-confirm-browser.html', 'tests/outbox_browser.py', '.github/workflows/ai-local-confirmation.yml']
 permissions:
   contents: read
 jobs:
@@ -20,3 +20,11 @@ jobs:
 
       - run: node evaluation/build-ai-pilot.mjs
       - run: python3 tests/outbox_browser.py ai-pilot-ui-browser.html
+      - name: Build self-contained release candidate
+        run: node evaluation/build-ai-release.mjs
+      - name: Exercise bundled UI with isolated storage
+        run: |
+          cp tests/ai-release-isolated.html tests/ai-pilot-generated.html
+          python3 tests/outbox_browser.py ai-pilot-ui-browser.html
+      - name: Exercise original-key migration and rollback
+        run: python3 tests/outbox_browser.py ai-release-browser.html
