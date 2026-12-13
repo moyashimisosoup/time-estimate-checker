@@ -96,3 +96,17 @@ jobs:
       - name: Standalone Deno compatibility test (not hosted Edge)
         working-directory: evaluation/supabase/edge-driver
         run: deno run --node-modules-dir=manual --cached-only --no-lock --allow-read --allow-env --allow-net=localhost:5432,127.0.0.1:5432 live-driver-ci.mjs
+      - name: Build and smoke disabled hosted bundle (no provider or database)
+        run: |
+          set -eu
+          bundle="$RUNNER_TEMP/tec-disabled-edge-bundle"
+          node build-edge-bundle.mjs "$bundle"
+          cd "$bundle"
+          deno cache --config deno.json index.ts smoke.mjs
+          test -s deno.lock
+          deno check --config deno.json --frozen index.ts
+          deno run --config deno.json --frozen --cached-only --allow-env --allow-read smoke.mjs
+          echo DENO_LOCK_BEGIN
+          base64 -w0 deno.lock
+          echo
+          echo DENO_LOCK_END
