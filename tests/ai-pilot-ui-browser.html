@@ -7,6 +7,7 @@ const frame=document.createElement("iframe");frame.width="390";frame.height="844
 const load=()=>new Promise(r=>{frame.onload=r;frame.src="ai-pilot-generated.html"});
 const key="tec-ai-ui-evaluation.v1",live="time-estimate-checker.v1";
 const raw=JSON.stringify({...contract,payload:{kind:"retrospective",title:"架空の資料整理 <img src=x>",start:"2024-01-02T14:10:00+09:00",end:"2024-01-02T14:40:00+09:00",zone:"Asia/Tokyo",time_precision:"exact"}});
+const secondRaw=raw.replaceAll("2024-01-02","2024-01-03"),thirdRaw=raw.replaceAll("2024-01-02","2024-01-04");
 try{
  const liveBefore=localStorage.getItem(live);
  await load();let w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id);
@@ -22,18 +23,22 @@ try{
  $("aiDraftCancel").click();assert($("aiDraftConfirm").disabled&&localStorage.getItem(key)===null,"cancel");
  paste(raw.replace('"exact"','"unknown"'));assert($("aiDraftConfirm").disabled,"unknown blocked");
  paste();$("aiDraftInput").dispatchEvent(new w.Event("input"));assert($("aiDraftConfirm").disabled,"edit invalidates");
+ paste();const realNow=w.Date.now,expiry=realNow()+300001;w.Date.now=()=>expiry;
+ await commit();w.Date.now=realNow;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"expired preview cannot save");
  paste();const original=w.Storage.prototype.setItem;w.Storage.prototype.setItem=function(){throw Error("quota")};
  await commit();w.Storage.prototype.setItem=original;assert(localStorage.getItem(key)===null&&!$("aiDraftStatus").textContent.includes("保存しました"),"quota no false success");
  paste();await commit();let stored=JSON.parse(localStorage.getItem(key));assert(stored.records.length===1&&stored.aiDraftReceipts.length===1&&stored.records[0].id===stored.aiDraftReceipts[0].recordId,"same-key record receipt");
  assert(stored.records[0].wall===1800000&&w.makeCore().stats(stored.records).n===0,"retrospective excluded");
  assert($("aiDraftStatus").textContent==="1件を保存しました。","confirmed status");
  await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate click");
- paste();const prev=localStorage.getItem(key);localStorage.setItem(key,JSON.stringify({...stored,records:[...stored.records]} ,null,2));
+ paste(secondRaw);const prev=localStorage.getItem(key);localStorage.setItem(key,JSON.stringify({...stored,records:[...stored.records]} ,null,2));
  await commit();assert(JSON.parse(localStorage.getItem(key)).records.length===1,"external state change blocked");
  await load();w=frame.contentWindow;d=w.document;
  assert(JSON.parse(localStorage.getItem(key)).aiDraftReceipts.length===1,"receipt reopen");
  assert(localStorage.getItem(live)===liveBefore,"live untouched");
- $("historyToggle").click();assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"mobile width");
+ for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
+ $("historyToggle").click();$("aiDraftToggle").click();paste();assert($("aiDraftConfirm").disabled&&$("aiDraftStatus").textContent.includes("既にあります"),"restart duplicate prevented");
+ $("aiDraftToggle").click();assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"mobile width");
 
  // Actual JSON download, restore into empty isolated storage, then repeat.
  let captured;
@@ -70,7 +75,7 @@ try{
  w.URL.createObjectURL=blob=>{captured=blob;return "blob:synthetic";};w.HTMLAnchorElement.prototype.click=()=>{};
  $("aiAggregateDownload").click();assert(await captured.text()===$("aiAggregateDetails").textContent,"exact aggregate export");
  $("aiAggregatePeriod").value="7";$("aiAggregatePeriod").dispatchEvent(new w.Event("change"));assert($("aiAggregateDownload").disabled,"period invalidates");
- $("aiDraftToggle").click();paste();await commit();const final=JSON.parse(localStorage.getItem(key));
+ $("aiDraftToggle").click();paste(secondRaw);await commit();const final=JSON.parse(localStorage.getItem(key));
  assert(JSON.stringify(final.active)===JSON.stringify(active)&&JSON.stringify(final.predictionTrials)===JSON.stringify([trial]),"running timer and frozen prediction unchanged");
  assert(final.aiDraftReceipts.length===2&&final.records.length===7,"new retrospective during active");
  assert(localStorage.getItem(live)===liveBefore,"live unchanged after all operations");
@@ -92,6 +97,25 @@ try{
  const started=JSON.parse(localStorage.getItem(key));assert(started.active.initialEstimateMs===1500000&&started.active.title==="確認済みの作業","ordinary explicit start");
  assert(JSON.stringify(started.predictionTrials)===JSON.stringify([trial]),"frozen prediction unchanged");
  assert(localStorage.getItem(live)===liveBefore,"production still untouched");
+ // Two independent top-level windows (not a simulated storage mutation).
+ await load();w=frame.contentWindow;d=w.document;
+ for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
+ $("historyToggle").click();$("aiDraftToggle").click();paste(thirdRaw);
+ const peer=window.open("ai-pilot-generated.html","_blank");assert(peer,"second top-level window");
+ try{
+  for(let i=0;i<200&&!peer.document.getElementById("aiDraftToggle")?.onclick;i++)await new Promise(r=>setTimeout(r,20));
+  const p=id=>peer.document.getElementById(id);
+  assert(p("aiDraftToggle")?.onclick,"peer ready");
+  p("historyToggle").click();p("aiDraftToggle").click();p("aiDraftInput").value=thirdRaw;p("aiDraftInput").dispatchEvent(new peer.Event("input"));p("aiDraftPreview").click();
+  assert(!p("aiDraftConfirm").disabled&&!$("aiDraftConfirm").disabled,"both reviewed same revision");
+  const before=JSON.parse(localStorage.getItem(key));
+  $("aiDraftConfirm").click();p("aiDraftConfirm").click();await Promise.all([w.writerIdle(),peer.writerIdle()]);await new Promise(r=>setTimeout(r,50));
+  const after=JSON.parse(localStorage.getItem(key));
+  assert(after.records.length===before.records.length+1&&after.aiDraftReceipts.length===before.aiDraftReceipts.length+1,"two top-level windows one commit");
+  assert(JSON.stringify(after.active)===JSON.stringify(before.active)&&JSON.stringify(after.predictionTrials)===JSON.stringify(before.predictionTrials),"concurrent save preserves running timer");
+  const messages=[$("aiDraftStatus").textContent,p("aiDraftStatus").textContent];assert(messages.filter(x=>x==="1件を保存しました。").length===1,"one success report");
+ }finally{peer.close();}
+ assert(localStorage.getItem(live)===liveBefore,"live untouched after concurrent test");
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
 </script>
