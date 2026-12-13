@@ -23,6 +23,17 @@ jobs:
           $actual = (dotnet --version).Trim()
           if ($actual -ne "10.0.405") { throw "Unexpected SDK $actual" }
           dotnet --info
+      - uses: actions/setup-node@v4
+        if: github.head_ref == 'evaluation/ai-release-candidate'
+        with:
+          node-version: '22'
+      - name: Generate candidate HTML in disposable checkout
+        if: github.head_ref == 'evaluation/ai-release-candidate'
+        shell: pwsh
+        run: |
+          node evaluation/build-ai-release.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
+          Copy-Item tests/ai-release-generated.html index.html -Force
       - name: Publish local Windows x64 evaluation app
         run: dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-preview"
       - name: Verify bundled HTML and executable
