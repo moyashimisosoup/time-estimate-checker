@@ -53,6 +53,36 @@ export function readDraftJSON(raw){
  token=next();value(0);require(token===null,"invalid_json");return JSON.parse(raw);
 }
 
+// Clipboard adapter only. The shared JSON contract remains strict.
+// Repair paired typographic delimiters, never replace quotation marks inside
+// an already-valid ASCII-delimited JSON string. Ambiguous strings fail closed.
+export function normalizeDraftPaste(raw){
+ require(typeof raw==="string"&&new TextEncoder().encode(raw).length<=65536,"size");
+ let text=raw;
+ const fence=/^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*$/i.exec(text);
+ if(fence)text=fence[1];
+ try{readDraftJSON(text);return {text,changed:text!==raw};}
+ catch(e){if(e.message!=="invalid_json"||!/[“”]/.test(text))throw e;}
+ let out="",i=0;
+ while(i<text.length){
+  const c=text[i++];
+  if(c==="”")throw Error("paste_quotes");
+  if(c!=='"'&&c!=="“"){out+=c;continue;}
+  const smart=c==="“",end=smart?"”":'"';out+='"';
+  let closed=false;
+  while(i<text.length){
+   const ch=text[i++];
+   if(ch==="\\"){require(i<text.length,"paste_quotes");out+=ch+text[i++];continue;}
+   if(ch===end){out+='"';closed=true;break;}
+   if(smart&&(ch==="“"||ch==='"'))throw Error("paste_quotes");
+   out+=ch;
+  }
+  require(closed,"paste_quotes");
+ }
+ readDraftJSON(out);
+ return {text:out,changed:out!==raw};
+}
+
 // Validate real calendar date, explicit offset and IANA-zone wall time.
 // Both endpoints checked independently for DST; the app records start offset.
 export function checkedInstant(s,zone){
