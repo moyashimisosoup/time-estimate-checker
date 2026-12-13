@@ -19,7 +19,7 @@ const fallback=`async function copyGuide(id,text){
  const field=$(id);field.value=text;field.hidden=false;
  try{await navigator.clipboard.writeText(text);}catch(e){field.focus();field.select();throw e;}
 }\n`;
-const script="(()=>{\n"+wrap("./ai-bridge.mjs","contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview")+wrap("./ai-prospective.mjs","nextContract,nextPreview,aggregateLabels")+wrap("../sync/protocol.mjs","canonical")+wrap("./ai-receipt-plan.mjs","receiptPlan,checkedReceipts")+fallback+ui+"\n})();";
+const script="(()=>{\n"+wrap("./ai-bridge.mjs","contract,readDraftJSON,preparePreview,checkedInstant,analysisPreview,normalizeDraftPaste")+wrap("./ai-prospective.mjs","nextContract,nextPreview,aggregateLabels")+wrap("../sync/protocol.mjs","canonical")+wrap("./ai-receipt-plan.mjs","receiptPlan,checkedReceipts")+fallback+ui+"\n})();";
 if(/<\/script/i.test(script)||/^\s*(import|export)\s/m.test(script))throw Error("inline script boundary");
 html=rep(html,'<script type="module" src="../evaluation/ai-pilot-ui.mjs"></script>','<script id="aiBridgeBundle">'+script+'</script>');
 html=rep(html,'AI入力案（隔離試作）','AIから事後記録を取り込む');
