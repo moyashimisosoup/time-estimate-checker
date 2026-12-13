@@ -97,24 +97,25 @@ try{
  const started=JSON.parse(localStorage.getItem(key));assert(started.active.initialEstimateMs===1500000&&started.active.title==="確認済みの作業","ordinary explicit start");
  assert(JSON.stringify(started.predictionTrials)===JSON.stringify([trial]),"frozen prediction unchanged");
  assert(localStorage.getItem(live)===liveBefore,"production still untouched");
- // Two independent top-level windows (not a simulated storage mutation).
- await load();w=frame.contentWindow;d=w.document;
- for(let i=0;i<100&&!$("aiDraftToggle").onclick;i++)await new Promise(r=>setTimeout(r,20));
- $("historyToggle").click();$("aiDraftToggle").click();paste(thirdRaw);
- const peer=window.open("ai-pilot-generated.html","_blank");assert(peer,"second top-level window");
+ // Two independent top-level browsing contexts, driven by the test harness.
+ const peers=[window.open("ai-pilot-generated.html","_blank"),window.open("ai-pilot-generated.html","_blank")];
  try{
-  for(let i=0;i<200&&!peer.document.getElementById("aiDraftToggle")?.onclick;i++)await new Promise(r=>setTimeout(r,20));
-  const p=id=>peer.document.getElementById(id);
-  assert(p("aiDraftToggle")?.onclick,"peer ready");
-  p("historyToggle").click();p("aiDraftToggle").click();p("aiDraftInput").value=thirdRaw;p("aiDraftInput").dispatchEvent(new peer.Event("input"));p("aiDraftPreview").click();
-  assert(!p("aiDraftConfirm").disabled&&!$("aiDraftConfirm").disabled,"both reviewed same revision");
+  assert(peers.every(Boolean),"two top-level windows");
+  for(const peer of peers){
+   for(let i=0;i<200&&!peer.document.getElementById("aiDraftToggle")?.onclick;i++)await new Promise(r=>setTimeout(r,20));
+   const p=id=>peer.document.getElementById(id);
+   assert(p("aiDraftToggle")?.onclick,"peer ready");
+   p("historyToggle").click();p("aiDraftToggle").click();p("aiDraftInput").value=thirdRaw;p("aiDraftInput").dispatchEvent(new peer.Event("input"));p("aiDraftPreview").click();
+   assert(!p("aiDraftConfirm").disabled,"peer reviewed same revision");
+  }
   const before=JSON.parse(localStorage.getItem(key));
-  $("aiDraftConfirm").click();p("aiDraftConfirm").click();await Promise.all([w.writerIdle(),peer.writerIdle()]);await new Promise(r=>setTimeout(r,50));
+  peers.forEach(p=>p.document.getElementById("aiDraftConfirm").click());
+  await Promise.all(peers.map(p=>p.writerIdle()));await new Promise(r=>setTimeout(r,50));
   const after=JSON.parse(localStorage.getItem(key));
   assert(after.records.length===before.records.length+1&&after.aiDraftReceipts.length===before.aiDraftReceipts.length+1,"two top-level windows one commit");
   assert(JSON.stringify(after.active)===JSON.stringify(before.active)&&JSON.stringify(after.predictionTrials)===JSON.stringify(before.predictionTrials),"concurrent save preserves running timer");
-  const messages=[$("aiDraftStatus").textContent,p("aiDraftStatus").textContent];assert(messages.filter(x=>x==="1件を保存しました。").length===1,"one success report");
- }finally{peer.close();}
+  const messages=peers.map(p=>p.document.getElementById("aiDraftStatus").textContent);assert(messages.filter(x=>x==="1件を保存しました。").length===1,"one success report");
+ }finally{peers.forEach(p=>p?.close());}
  assert(localStorage.getItem(live)===liveBefore,"live untouched after concurrent test");
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message})}
