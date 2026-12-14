@@ -69,7 +69,7 @@ def main():
         payload.mkdir()
         (payload/"initial").mkdir()
         launcher=payload/"AFLauncher.exe"
-        run([csc,"/nologo","/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
+        run([csc,"/nologo","/codepage:65001","/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
              "/reference:System.Web.Extensions.dll","/out:"+str(launcher),ROOT/"distribution/OwnerPreviewLauncher.cs"])
         shutil.copy2(launcher,payload/"Maintenance.exe")
         shutil.copy2(os.environ["TEC_FROZEN_WORKER"],payload/"af-update-worker.exe")
@@ -94,8 +94,13 @@ def main():
         def state():
             return json.loads(worker(install/"app-dist.json","status"))
         def apply(bundle,wrong=False):
-            pf,m,z=bundle
-            return worker(pf,"apply","--manifest",m,"--archive",z,"--trusted-manifest-sha256","0"*64 if wrong else digest(m),"--confirm",expected=2 if wrong else 0)
+            _,m,_=bundle
+            probe=install/"tec-ci-probe.exe"
+            try:
+                run([csc,"/nologo","/target:exe","/out:"+str(probe),ROOT/"tests/owner_preview_launcher_probe.cs"])
+                return run([probe,m,"0"*64 if wrong else digest(m)],expected=2 if wrong else 0,timeout=120)
+            finally:
+                probe.unlink(missing_ok=True)
         def app(version):
             return managed/"versions"/version/p["exe"]
         def fixture():
@@ -145,7 +150,7 @@ def main():
         evidence={"mode":"owner-only-unsigned-offline-evaluation","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "kit_commit":git(KIT,"rev-parse","HEAD"),"setup_sha256":digest(setup),
                   "initial_manifest_sha256":digest(a[1]),"initial_zip_sha256":digest(a[2]),
-                  "passed":["real Setup bootstrap","incorrect trusted digest refused","A to synthetic B","paused record compatibility","reinstall retains B","rollback","update exit code","uninstall and reinstall preserve canary"],
+                  "passed":["real Setup bootstrap","incorrect trusted digest refused","compiled launcher apply A to synthetic B","paused record compatibility","reinstall retains B","rollback","update exit code","uninstall and reinstall preserve canary"],
                   "not_tested":["physical Windows","GUI launcher maintenance click path","signed production","online updates","same-version payload repair"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
         print(json.dumps(evidence,indent=2))
