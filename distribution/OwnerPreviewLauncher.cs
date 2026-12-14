@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.6.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.7.0")]
 internal static class OwnerPreviewLauncher
 {
     const string Id = "timeestimatechecker-preview";
@@ -69,14 +69,20 @@ internal static class OwnerPreviewLauncher
         using (var f = File.OpenRead(path))
         using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(f)).Replace("-","").ToLowerInvariant();
     }
-    static int RunWorker(string profile, string command, bool launch)
+    static int RunWorker(string profile, string command, bool launch, string session = null, string notice = null)
     {
         var info = new ProcessStartInfo(Worker, "--profile " + Q(profile) + " --managed-root " + Q(Root) + " " + command);
         info.UseShellExecute = false;
         info.CreateNoWindow = true;
         info.WorkingDirectory = Dir;
         info.EnvironmentVariables.Remove("TEC_OWNER_PREVIEW_LAUNCH");
-        if (launch) info.EnvironmentVariables["TEC_OWNER_PREVIEW_LAUNCH"] = "1";
+        info.EnvironmentVariables.Remove("TEC_INLINE_UPDATE_SESSION");
+        info.EnvironmentVariables.Remove("TEC_INLINE_UPDATE_RESULT");
+        if (launch) {
+            info.EnvironmentVariables["TEC_OWNER_PREVIEW_LAUNCH"] = "1";
+            if(session!=null)info.EnvironmentVariables["TEC_INLINE_UPDATE_SESSION"]=session;
+            if(notice!=null)info.EnvironmentVariables["TEC_INLINE_UPDATE_RESULT"]=notice;
+        }
         using (var process = Process.Start(info))
         {
             if (process == null) throw new IOException("Worker could not start");
@@ -200,8 +206,41 @@ internal static class OwnerPreviewLauncher
             return f.ShowDialog()==DialogResult.OK ? input.Text.Trim().ToLowerInvariant() : null;
         }
     }
-    static void Maintenance()
+    // Only an exit from this exact launch, with a new session-local request,
+    // can trigger apply. No polling, resident window or background installer.
+    static bool ApplySession(string session)
     {
+        string request=Path.Combine(session,"apply.json");
+        string manifest=Path.Combine(session,"package","manifest.json");
+        if(!File.Exists(request))return false;
+        var d=ReadObject(request);
+        if(d.Count!=2 || Field(d,"intent")!="apply-and-restart")return false;
+        string expected=Field(d,"sha256");
+        return Apply(manifest,expected)==0;
+    }
+    static int LaunchLoop()
+    {
+        string notice=null;
+        while(true)
+        {
+            string session=Path.Combine(Path.GetTempPath(),"tec-inline-"+System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(session);
+            try
+            {
+                int code=RunWorker(Profile,"launch",true,session,notice);
+                if(code!=UpdateRequest)return code;
+                // Old installed payloads return 0xAF51 without a session
+                // request. Reopen once; never spawn the old maintenance GUI.
+                try {notice=ApplySession(session)?"updated":"not-applied";}
+                catch(Exception){notice="not-applied";}
+            }
+            finally{try{Directory.Delete(session,true);}catch{}}
+        }
+    }
+
+    static bool Maintenance()
+    {
+        bool startApp=false;
         using (var f = new Form {Text=Caption+" - メンテナンス", Width=510, Height=410, StartPosition=FormStartPosition.CenterScreen, MinimizeBox=false})
         {
             var title = new Label {Left=16, Top=15, Width=460, Height=65, Text="Windows版の更新・復旧\n評価版専用。最新版を確認する場合だけ通信します。\n署名済み正式版の自動更新とは異なります。"};
@@ -264,9 +303,10 @@ internal static class OwnerPreviewLauncher
                 if(!ConfirmBackup() || MessageBox.Show("互換性の確認済みの直前の評価版に戻しますか？",Caption,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
                 execute(()=>RunWorker(Profile,"rollback --confirm",false),"直前の版に切り替えました。");
             };
-            launch.Click += (sender,e) => execute(()=>{int code=RunWorker(Profile,"launch",true);return code==UpdateRequest?0:code;},"アプリを閉じました。必要に応じて更新ファイルを選んでください。");
+            launch.Click += (sender,e) => { if(!busy){startApp=true;f.Close();} };
             f.Controls.AddRange(new Control[]{title,status,online,update,recover,rollback,launch});Application.Run(f);
         }
+        return startApp;
     }
     [STAThread]
     static int Main(string[] args)
@@ -285,11 +325,8 @@ internal static class OwnerPreviewLauncher
                 bool maintenance=Path.GetFileNameWithoutExtension(Application.ExecutablePath).Equals("Maintenance",StringComparison.OrdinalIgnoreCase);
                 if(args.Length==1 && args[0]=="--maintenance")maintenance=true;
                 else if(args.Length!=0)return 2;
-                if(maintenance){Maintenance();return 0;}
-                int code=RunWorker(Profile,"launch",true);
-                if(code==UpdateRequest){Maintenance();return 0;}
-                if(code!=0 && MessageBox.Show("アプリを起動できませんでした。メンテナンス画面を開きますか？",Caption,MessageBoxButtons.YesNo)==DialogResult.Yes)Maintenance();
-                return code;
+                if(maintenance&&!Maintenance())return 0;
+                return LaunchLoop();
             }
         }
         catch(Exception){if(args.Length!=2||args[0]!="--apply-bundled")MessageBox.Show("評価版を起動できません。正規のSetupと保存状態を確認してください。",Caption);return 2;}
