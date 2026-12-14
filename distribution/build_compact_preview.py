@@ -103,11 +103,13 @@ def main():
                 # owned directories, which breaks removal/reinstallation.
                 icons="[Icons]\n"
                 assert text.count(icons)==1
-                text=text.replace(icons,icons+'Name: "{app}\\記録フォルダー"; Filename: "{localappdata}\\TimeEstimateChecker\\data"\n')
-                guard="  if not SafeShortcut(ExpandConstant('{userdesktop}\\"
-                assert text.count(guard)==1
-                idx=text.index(guard)
-                text=text[:idx]+"  if not SafeShortcut(AddBackslash(P)+'記録フォルダー.lnk',ExpandConstant('{localappdata}\\TimeEstimateChecker\\data'),Registered) then Exit;\n"+text[idx:]
+                text=text.replace(icons,icons+'Name: "{app}\\記録フォルダー"; Filename: "{localappdata}\\TimeEstimateChecker\\data"; Check: CreateRecordsShortcut\n')
+                # Windows folder shortcuts can resolve differently via WScript.
+                # Do not overwrite any existing shortcut or reject a legitimate
+                # reinstall just because its target is represented differently.
+                code="[Code]\n"
+                assert text.count(code)==1
+                text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
                 iss.write_text(text,encoding="utf-8-sig")
             out=work/("out-"+version)
             out.mkdir()
@@ -119,7 +121,12 @@ def main():
         new=setup_for(p,b,ROOT/"distribution/OwnerPreviewLauncher.cs",True)
         def install_setup(item):
             setup,launcher=item
-            run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/DIR="+str(install),"/TASKS=desktopicon"],timeout=240)
+            log=work/("setup-"+uuid.uuid4().hex+".log")
+            try:
+                run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/DIR="+str(install),"/TASKS=desktopicon","/LOG="+str(log)],timeout=240)
+            except Exception:
+                if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-8000:])
+                raise
             assert digest(install/"AFLauncher.exe")==digest(launcher)
             assert digest(install/"Maintenance.exe")==digest(launcher)
             assert digest(install/"AF-WINDOWS-MIT.txt")==digest(notice)
