@@ -49,6 +49,8 @@ internal static class PreviewApproval
     {
         // The version and URL are fixed by the already validated AF candidate.
         if(!VersionText.IsMatch(version))throw new IOException("更新版が不正です。");
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));ct=deadline.Token;
         using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(30)};
         http.DefaultRequestHeaders.UserAgent.ParseAdd("TimeEstimateChecker-Preview/1.0");
         var uri=new Uri(Repo+"v"+version+"-preview/manifest.approval.sig");
