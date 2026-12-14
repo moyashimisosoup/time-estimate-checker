@@ -121,6 +121,7 @@ internal sealed class TimerWindow : RoundedWindow
     private bool archiveBusy, closingApproved, closingAnalysis, analysisOpening, closeCheck;
     private CoreWebView2Environment? environment;
     private AnalysisWindow? analysis;
+    private InlineUpdate? inlineUpdate;
     private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
@@ -148,6 +149,7 @@ internal sealed class TimerWindow : RoundedWindow
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
+        inlineUpdate = smokeMode.Length==0&&IsManagedEvaluationPayload()?InlineUpdate.TryCreate():null;
         mode = smokeMode;
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
@@ -231,7 +233,7 @@ internal sealed class TimerWindow : RoundedWindow
                     case "analysis:fallback-close": if(role=="timer")ClientSize=LogicalSize(350,350);break;
                     case "records:reload": _ = ReloadViewAsync(core);break;
                     case "records:changed": if(!smoke&&!closeCheck&&!updateBusy)_ = AutoArchiveAsync();break;
-                    case "update:request": if(!smoke&&IsManagedEvaluationPayload())_ = RequestUpdateAsync(core);break;
+                    case "update:request": if(!smoke)_ = ShowInlineUpdateAsync();break;
                 }
             }
             catch(ArgumentException){}
@@ -355,7 +357,7 @@ internal sealed class TimerWindow : RoundedWindow
             }
             var window=new AnalysisWindow(
                 ()=>OpenRecordsFolder(),
-                !smoke&&IsManagedEvaluationPayload()? ()=>_ = RequestUpdateAsync(view.CoreWebView2) : null);
+                !smoke&&IsManagedEvaluationPayload()? ()=>_ = ShowInlineUpdateAsync() : null);
             analysis=window;closingAnalysis=false;
             window.FormClosing+=CheckAnalysisCloseAsync;
             window.FormClosed+=(_,_)=>{if(analysis==window)analysis=null;};
@@ -385,6 +387,7 @@ internal sealed class TimerWindow : RoundedWindow
         var window=analysis;
         try
         {
+            if(window.Updates!=null)await window.Updates.CancelAndWaitAsync();
             if(window.View.CoreWebView2!=null && await window.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
                 MessageBox.Show(window,"編集中の内容は保存されません。閉じますか？","履歴・分析",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
             closingAnalysis=true;window.Close();
@@ -440,6 +443,7 @@ internal sealed class TimerWindow : RoundedWindow
         closeCheck=true;
         try
         {
+            if(analysis?.Updates!=null)await analysis.Updates.CancelAndWaitAsync();
             if(analysis is {IsDisposed:false} a && a.View.CoreWebView2!=null &&
                await a.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
                MessageBox.Show(a,"編集中の内容は保存されません。終了しますか？","終了の確認",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
@@ -543,9 +547,16 @@ internal sealed class TimerWindow : RoundedWindow
             throw new IOException("バックアップの読戻しが一致しません。");
     }
 
-    private async Task RequestUpdateAsync(CoreWebView2 core)
+    private async Task ShowInlineUpdateAsync()
     {
-        if(updateBusy||closeCheck||IsDisposed||!IsManagedEvaluationPayload())return;
+        if(updateBusy||closeCheck||IsDisposed)return;
+        if(analysis==null)await OpenAnalysisAsync();
+        if(analysis is {IsDisposed:false} a)
+            a.ShowUpdates(inlineUpdate,ApplyInlineUpdateAsync,Environment.GetEnvironmentVariable("TEC_INLINE_UPDATE_RESULT"));
+    }
+    private async Task ApplyInlineUpdateAsync()
+    {
+        if(updateBusy||closeCheck||IsDisposed||inlineUpdate?.Prepared!=true)return;
         updateBusy=true;
         var a=analysis;
         IWin32Window owner=a is {IsDisposed:false}?a:this;
@@ -559,7 +570,7 @@ internal sealed class TimerWindow : RoundedWindow
                 if(other.Backup is null||other.Backup!=first.Backup)
                 {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return;}
             }
-            if(MessageBox.Show(owner,"記録を自動バックアップして、更新画面を開きます。続けますか？","更新前の確認",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+            // The user has already selected the explicit restart-and-apply button.
             Enabled=false;if(a is {IsDisposed:false})a.Enabled=false;
             archiveTimer.Stop();
             for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
@@ -575,13 +586,14 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new IOException("バックアップの再確認に失敗しました。");
             if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
                 throw new IOException("分析画面の記録が変わりました。");
+            inlineUpdate.RequestApply();
             closingApproved=true;
             if(a is {IsDisposed:false}){closingAnalysis=true;a.Close();}
             ExitCode=UpdateRequestExit;Close();
         }
         catch(Exception e)
         {
-            if(!IsDisposed)MessageBox.Show(owner,"更新を開始しませんでした。\n"+e.Message,"更新前の確認",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            if(!IsDisposed){inlineUpdate.ClearRequest();MessageBox.Show(owner,"更新を開始しませんでした。\n"+e.Message,"更新前の確認",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         }
         finally
         {
@@ -723,6 +735,12 @@ internal sealed class TimerWindow : RoundedWindow
 internal sealed class AnalysisWindow : RoundedWindow
 {
     internal WebView2 View { get; }=new();
+    internal InlineUpdatePanel? Updates {get;private set;}
+    internal void ShowUpdates(InlineUpdate? controller,Func<Task> apply,string? result)
+    {
+        if(Updates==null){Updates=new InlineUpdatePanel(controller,apply,()=>{Updates!.Hide();View.Show();},result);AddContent(Updates);}
+        View.Hide();Updates.Show();Updates.BringToFront();
+    }
     internal AnalysisWindow(Action openFolder,Action? update):base("履歴・分析")
     {
         ClientSize=new Size(860,700);
