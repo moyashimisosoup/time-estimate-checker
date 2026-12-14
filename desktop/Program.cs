@@ -158,7 +158,7 @@ internal sealed class TimerWindow : RoundedWindow
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(350, 350);
         MinimumSize = new Size(310, 260);
-        AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync());
+        AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync(),"analysis");
         AddContent(view);
         archiveTimer.Tick += async (_,_)=>await AutoArchiveAsync();
         FormClosing += CheckCloseAsync;
@@ -203,8 +203,10 @@ internal sealed class TimerWindow : RoundedWindow
     {
         var assets=Path.Combine(AppContext.BaseDirectory,"assets");
         if(!File.Exists(Path.Combine(assets,"index.html")))throw new IOException("内蔵HTMLがありません。");
+        target.DefaultBackgroundColor=RoundedWindow.Surface;
         await target.EnsureCoreWebView2Async(env);
         var core=target.CoreWebView2;
+        core.Profile.PreferredColorScheme=RoundedWindow.Dark?CoreWebView2PreferredColorScheme.Dark:CoreWebView2PreferredColorScheme.Light;
         core.Settings.AreDevToolsEnabled=false;
         core.Settings.AreDefaultContextMenusEnabled=false;
         core.Settings.AreHostObjectsAllowed=false;
@@ -469,16 +471,19 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
-            if(FormBorderStyle!=FormBorderStyle.None||Region==null)throw new InvalidOperationException("rounded timer shell");
+            if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
+            await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await core.ExecuteScriptAsync("document.getElementById('title').value='synthetic dual timer';document.querySelector('[data-min=\\\"5\\\"]').click();document.getElementById('form').requestSubmit();");
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer'");
             if(!await AutoArchiveAsync())throw new IOException("active JSON mirror failed");
             using(var activeDoc=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath)))
                 if(activeDoc.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("active JSON mirror contents");
             await OpenAnalysisAsync();
-            if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null)throw new InvalidOperationException("rounded analysis shell");
+            if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null||!analysis.HasUnifiedChrome)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
             await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
+            await WaitTrue(second,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"!document.getElementById('running').hidden && document.getElementById('historyPanel').hidden");
             await second.ExecuteScriptAsync("document.getElementById('retroToggle').click();document.getElementById('retroTitle').value='synthetic dual retro';document.getElementById('retroSave').click();");
             await WaitTrue(second,"!writerBusy && state.records.length===1");
@@ -755,8 +760,8 @@ internal sealed class AnalysisWindow : RoundedWindow
     {
         ClientSize=new Size(860,700);
         MinimumSize=new Size(340,320);
-        AddChrome("記録フォルダー","自動保存した記録フォルダーを開く",openFolder);
-        if(update!=null)AddChrome("更新","アプリの更新を開く",update);
+        AddChrome("記録","自動保存した記録フォルダーを開く",openFolder,"folder");
+        if(update!=null)AddChrome("更新","アプリの更新を開く",update,"update");
         AddContent(View);
     }
 }
