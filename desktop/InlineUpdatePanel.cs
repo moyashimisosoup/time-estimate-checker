@@ -20,7 +20,7 @@ internal sealed class InlineUpdatePanel : UserControl
     internal InlineUpdatePanel(InlineUpdate? controller,Func<Task> apply,Action back,string? result)
     {
         this.controller=controller;this.apply=apply;this.back=back;
-        BackColor=Color.FromArgb(246,247,248);ForeColor=Color.FromArgb(47,74,99);
+        BackColor=RoundedWindow.Surface;ForeColor=RoundedWindow.Ink;
         Font=new Font("Yu Gothic UI",10);
         var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(22)};
         var title=new Label{Text="アップデート",Font=new Font("Yu Gothic UI",21,FontStyle.Bold),AutoSize=true};
@@ -32,6 +32,14 @@ internal sealed class InlineUpdatePanel : UserControl
         var backButton=ButtonFor("分析へ戻る");backButton.Click+=(_,_)=>ReturnToAnalysis();
         row.Controls.AddRange([check,download,local,restart,cancel]);
         flow.Controls.AddRange([title,version,steps,help,status,detail,progress,row,security,digest,backButton]);
+        flow.BackColor=RoundedWindow.Surface;
+        foreach(var button in row.Controls.OfType<Button>().Append(backButton))
+        {
+            button.BackColor=RoundedWindow.Surface;button.ForeColor=RoundedWindow.Muted;
+            button.FlatAppearance.BorderColor=RoundedWindow.Muted;
+            button.FlatAppearance.MouseOverBackColor=RoundedWindow.Hover;
+        }
+        digest.BackColor=RoundedWindow.Surface;digest.ForeColor=RoundedWindow.Ink;
         Controls.Add(flow);
         status.Text=controller==null?"この版は新しい更新機構に接続されていません。最新版Setupで一度だけ更新してください。":
             result=="updated"?"更新しました。":result=="not-applied"?"更新できなかったため、現在の版を起動しました。":controller.Prepared?"更新の準備ができました。":"更新を確認できます。";

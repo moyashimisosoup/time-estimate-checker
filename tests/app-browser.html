@@ -7,6 +7,13 @@ try{
  localStorage.removeItem(key);
  let w=await open(),d=w.document,$=id=>d.getElementById(id);
  check(!$("setup").hidden&&$("historyPanel").hidden,"initial screen");
+ check($("estimateBubble").hidden,"direct input hidden until selection");
+ $("estimateToggle").click();check(!$("estimateBubble").hidden&&!!d.querySelector("[data-min='10']"),"ten minute preset");
+ d.querySelector("[data-min='10']").click();check($("estimateText").textContent==="10分","preset ten");
+ $("estimateToggle").click();$("quickMinutes").value="0分";$("quickApply").click();check(!$("estimateError").hidden&&!$("estimateBubble").hidden,"invalid direct input refused");
+ $("quickMinutes").value="７分";$("quickMinutes").dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));check($("estimateBubble").hidden&&$("estimateText").textContent==="7分","direct Japanese input and Enter");
+ $("estimateToggle").click();$("quickMinutes").value="10分";$("quickApply").click();check($("estimateText").textContent==="10分","direct ten");
+ $("estimateToggle").click();$("clearChoice").click();check($("estimateText").textContent.includes("どのくらい"),"optional estimate remains optional");
  $("title").value="synthetic browser";$("estimateToggle").click();d.querySelector("[data-min='5']").click();$("form").requestSubmit();await w.writerIdle();
  check(!$("running").hidden,"start");
  $("pause").click();await w.writerIdle();await delay(50);check($("pause").textContent==="再開","pause");
