@@ -1,4 +1,4 @@
-"""Hosted-only build of actual 0.6.9 and acceptance from reviewed 0.6.8 source.
+"""Hosted-only build of actual 0.6.10 and acceptance from reviewed 0.6.8 source.
 No production signature or publication. Reuses exact reviewed AF offline kit.
 """
 import json
@@ -32,7 +32,7 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     local=Path(os.environ["LOCALAPPDATA"])
     p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
-           installer_guid=GUID,version="0.6.9",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+           installer_guid=GUID,version="0.6.10",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     w.validate_profile(p)
     managed=local/APP_ID/"managed"
     install=local/"Programs"/"TEC custom evaluation install"
@@ -110,7 +110,7 @@ def main():
                 code="[Code]\n"
                 assert text.count(code)==1
                 text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
-                if version in ("0.6.8","0.6.9"):
+                if version in ("0.6.8","0.6.10"):
                     # The registry is the authoritative registered install path.
                     # No uninstall, no new directory and no forced process kill.
                     text=text.replace("DisableDirPage=no","DisableDirPage=auto\nUsePreviousAppDir=yes\nUsePreviousTasks=yes")
@@ -202,33 +202,33 @@ def main():
         worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
         assert state()["active"]=="0.6.8" and state()["pending"] is None
         install_setup(new)
-        assert state()["active"]=="0.6.9" and state()["previous"]=="0.6.8"
+        assert state()["active"]=="0.6.10" and state()["previous"]=="0.6.8"
         assert (install/"記録フォルダー.lnk").is_file()
         assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
         run([install/"af-preview-feed.exe","--help"],timeout=30)
-        run([app("0.6.9"),"--smoke-restart-finish",f1],timeout=35)
-        run([app("0.6.9"),"--smoke-dual-desktop"],timeout=90)
-        run([app("0.6.9"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        run([app("0.6.10"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.10"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.10"),"--af-update-request-smoke"],expected=44881,timeout=90)
         install_setup(new)
-        assert state()["active"]=="0.6.9"
+        assert state()["active"]=="0.6.10"
         f2=fixture()
-        run([app("0.6.9"),"--smoke-restart-start",f2],timeout=35)
+        run([app("0.6.10"),"--smoke-restart-start",f2],timeout=35)
         worker(install/"app-dist.json","rollback","--confirm")
         assert state()["active"]=="0.6.8"
         run([app("0.6.8"),"--smoke-restart-finish",f2],timeout=35)
         assert canary.read_bytes()==b"synthetic-canary"
         uninstall()
-        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.9").is_file()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.10").is_file()
         # Fresh install is a separate disposable hosted case. Only the exact
         # test-created managed namespace is removed, never the app data root.
         assert managed.parent==local/APP_ID and managed.parent.is_dir()
         assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
         shutil.rmtree(managed.parent)
         install_setup(new,first=True)
-        assert state()["active"]=="0.6.9"
+        assert state()["active"]=="0.6.10"
         uninstall()
         assert canary.read_bytes()==b"synthetic-canary"
-        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.9.exe")
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.10.exe")
         shutil.copy2(b[1],deliver/"manifest.json")
         shutil.copy2(b[2],deliver/b[2].name)
         shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
@@ -236,8 +236,8 @@ def main():
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
                   "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
-                  "passed":["fresh Setup","0.6.8 rebuilt exact-source Setup to 0.6.9 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
-                            "paused record compatibility both directions","two native WebView2 windows with unified chrome colors/icons and JSON mirror",
+                  "passed":["fresh Setup","0.6.8 rebuilt exact-source Setup to 0.6.10 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
+                            "paused record compatibility both directions","two native WebView2 windows, unified chrome, compact timer, floating result action, direct duration input and JSON mirror",
                             "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
                   "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
