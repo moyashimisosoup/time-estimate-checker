@@ -1,4 +1,4 @@
-"""Hosted-only build of actual 0.6.6 and acceptance from reviewed 0.6.4 source.
+"""Hosted-only build of actual 0.6.7 and acceptance from reviewed 0.6.4 source.
 No production signature or publication. Reuses exact reviewed AF offline kit.
 """
 import json
@@ -32,7 +32,7 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     local=Path(os.environ["LOCALAPPDATA"])
     p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
-           installer_guid=GUID,version="0.6.6",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+           installer_guid=GUID,version="0.6.7",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     w.validate_profile(p)
     managed=local/APP_ID/"managed"
     install=local/"Programs"/APP_ID
@@ -157,33 +157,33 @@ def main():
         worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
         assert state()["active"]=="0.6.4" and state()["pending"] is None
         install_setup(new)
-        assert state()["active"]=="0.6.6" and state()["previous"]=="0.6.4"
+        assert state()["active"]=="0.6.7" and state()["previous"]=="0.6.4"
         assert (install/"記録フォルダー.lnk").is_file()
         assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
         run([install/"af-preview-feed.exe","--help"],timeout=30)
-        run([app("0.6.6"),"--smoke-restart-finish",f1],timeout=35)
-        run([app("0.6.6"),"--smoke-dual-desktop"],timeout=90)
-        run([app("0.6.6"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        run([app("0.6.7"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.7"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.7"),"--af-update-request-smoke"],expected=44881,timeout=90)
         install_setup(new)
-        assert state()["active"]=="0.6.6"
+        assert state()["active"]=="0.6.7"
         f2=fixture()
-        run([app("0.6.6"),"--smoke-restart-start",f2],timeout=35)
+        run([app("0.6.7"),"--smoke-restart-start",f2],timeout=35)
         worker(install/"app-dist.json","rollback","--confirm")
         assert state()["active"]=="0.6.4"
         run([app("0.6.4"),"--smoke-restart-finish",f2],timeout=35)
         assert canary.read_bytes()==b"synthetic-canary"
         uninstall()
-        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.6").is_file()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.7").is_file()
         # Fresh install is a separate disposable hosted case. Only the exact
         # test-created managed namespace is removed, never the app data root.
         assert managed.parent==local/APP_ID and managed.parent.is_dir()
         assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
         shutil.rmtree(managed.parent)
         install_setup(new)
-        assert state()["active"]=="0.6.6"
+        assert state()["active"]=="0.6.7"
         uninstall()
         assert canary.read_bytes()==b"synthetic-canary"
-        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.6.exe")
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.7.exe")
         shutil.copy2(b[1],deliver/"manifest.json")
         shutil.copy2(b[2],deliver/b[2].name)
         shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
@@ -191,10 +191,10 @@ def main():
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
                   "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
-                  "passed":["fresh Setup","0.6.4 rebuilt exact-source Setup to 0.6.6 bundled upgrade","wrong trusted digest refused",
+                  "passed":["fresh Setup","0.6.4 rebuilt exact-source Setup to 0.6.7 bundled upgrade","wrong trusted digest refused",
                             "paused record compatibility both directions","two native WebView2 windows and JSON mirror",
                             "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help"],
-                  "not_tested":["physical Windows","actual GUI update click","signed channel and real online release","same-version damaged payload repair"]}
+                  "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
         print(json.dumps(evidence,indent=2))
 if __name__=="__main__":
