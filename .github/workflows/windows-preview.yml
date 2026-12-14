@@ -39,6 +39,13 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Smoke timed out" }
           if ($p.ExitCode -ne 0) { throw "Smoke exit $($p.ExitCode)" }
+      - name: Exercise actual separate rounded windows and JSON mirror
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -PassThru
+          if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Dual desktop smoke timed out" }
+          if ($p.ExitCode -ne 0) { throw "Dual desktop smoke exit $($p.ExitCode)" }
       - name: Verify persistence across two actual Windows processes
         shell: pwsh
         run: |
