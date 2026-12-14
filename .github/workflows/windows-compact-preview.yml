@@ -72,6 +72,15 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --console --name af-preview-feed --distpath "$out/dist" --workpath "$out/build" --specpath "$out" af-reviewed-source/scripts/windows_public_feed.py
           if ($LASTEXITCODE -ne 0) { throw "Feed build failed" }
           "TEC_FROZEN_FEED=$out/dist/af-preview-feed.exe" >> $env:GITHUB_ENV
+      - name: Collect exact dependency notice evidence
+        run: python distribution/collect_release_notices.py
+      - name: Retain notice review (not authorization to publish)
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-estimate-checker-0.6.8-release-notice-review
+          path: ${{ runner.temp }}/tec-release-notice-review/
+          if-no-files-found: error
+          retention-days: 7
       - name: Build exact Setup and exercise real v0.6.7 to v0.6.8 upgrade
         run: python distribution/build_compact_preview.py
       - name: Retain evaluation Setup and matching upgrade bundle only after success
