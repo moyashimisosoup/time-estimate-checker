@@ -7,7 +7,19 @@ namespace TimeEstimateChecker;
 // so typing, selecting, scrolling and the timer's controls are unaffected.
 internal class RoundedWindow : Form
 {
-    private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 32 };
+    // Same opaque surface as the WebView card, not a second title bar.
+    internal static readonly bool Dark = ReadDark();
+    internal static Color Surface => Dark ? Color.FromArgb(29,42,61) : Color.White;
+    internal static Color Ink => Dark ? Color.FromArgb(241,247,245) : Color.FromArgb(19,27,43);
+    internal static Color Muted => Dark ? Color.FromArgb(207,234,224) : Color.FromArgb(47,74,99);
+    internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
+    private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
+    private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
+    private static bool ReadDark()
+    {
+        try {return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is int v && v==0;}
+        catch{return false;}
+    }
     private readonly FlowLayoutPanel controls = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = System.Windows.Forms.Padding.Empty, Padding = System.Windows.Forms.Padding.Empty };
     private readonly Label title = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(7,0,0,0), AutoEllipsis = true };
     private const int WM_NCLBUTTONDOWN = 0xA1, HTCAPTION = 2;
@@ -22,33 +34,76 @@ internal class RoundedWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         ShowIcon = false;
-        BackColor = Color.FromArgb(246,247,248);
-        ForeColor = Color.FromArgb(47,74,99);
+        BackColor = Surface;
+        ForeColor = Ink;
         Padding = new Padding(5);
         chrome.BackColor = BackColor;
         title.Text = caption;
         title.Font = new Font("Yu Gothic UI",9,FontStyle.Regular);
+        title.ForeColor=Muted;
+        title.BackColor=Surface;
+        controls.BackColor=Surface;
+        hints.SetToolTip(title,"ドラッグして移動");
+        FormClosed+=(_,_)=>hints.Dispose();
         title.MouseDown += Drag;
         chrome.MouseDown += Drag;
         chrome.Controls.Add(title);
         chrome.Controls.Add(controls);
         Controls.Add(chrome);
-        AddChrome("×","閉じる",()=>Close());
-        if(allowMinimize) AddChrome("−","最小化",()=>WindowState=FormWindowState.Minimized);
+        AddChrome("","閉じる",()=>Close(),"close");
+        if(allowMinimize) AddChrome("","最小化",()=>WindowState=FormWindowState.Minimized,"minimize");
     }
 
-    protected Button AddChrome(string text,string description,Action action)
+    protected Button AddChrome(string text,string description,Action action,string icon)
     {
-        var button = new Button { Text = text, AccessibleName = description, AccessibleDescription = description,
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(34,30),
-            FlatStyle = FlatStyle.Flat, Font = new Font("Yu Gothic UI",9,FontStyle.Regular), ForeColor=ForeColor,
-            BackColor=BackColor, Margin=new Padding(1,0,1,0), Padding=new Padding(5,0,5,0), TabStop=true };
+        var button = new ChromeButton(icon,text) { Text = text, AccessibleName = description, AccessibleDescription = description,
+            AutoSize = text.Length>0, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(34,32),
+            Size=new Size(34,32), FlatStyle = FlatStyle.Flat, Font = new Font("Yu Gothic UI",9,FontStyle.Regular), ForeColor=Muted,
+            BackColor=Surface, Margin=new Padding(1,1,1,0), Padding=new Padding(4,0,4,0), TabStop=true,
+            TextImageRelation=TextImageRelation.ImageBeforeText,ImageAlign=ContentAlignment.MiddleCenter,TextAlign=ContentAlignment.MiddleCenter};
         button.FlatAppearance.BorderSize=0;
-        button.FlatAppearance.MouseOverBackColor=Color.FromArgb(226,236,238);
+        button.FlatAppearance.MouseOverBackColor=icon=="close"?(Dark?Color.FromArgb(83,48,55):Color.FromArgb(250,230,230)):Hover;
+        button.FlatAppearance.MouseDownBackColor=Hover;
+        hints.SetToolTip(button,description);
         button.Click += (_,_)=>action();
         controls.Controls.Add(button);
         return button;
     }
+
+    // Original geometric line icons; no icon font or external assets.
+    private sealed class ChromeButton : Button
+    {
+        private readonly string kind;
+        internal ChromeButton(string kind,string text){this.kind=kind;RebuildIcon();}
+        protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);RebuildIcon();}
+        private void RebuildIcon()
+        {
+            int size=Math.Max(16,(int)Math.Round(18*DeviceDpi/96d));
+            var bitmap=new Bitmap(size,size);
+            using(var g=Graphics.FromImage(bitmap))
+            using(var p=new Pen(Muted,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+            {
+                g.SmoothingMode=SmoothingMode.AntiAlias;g.ScaleTransform(size/20f,size/20f);
+                switch(kind)
+                {
+                    case "close":g.DrawLine(p,5,5,15,15);g.DrawLine(p,15,5,5,15);break;
+                    case "minimize":g.DrawLine(p,4,10,16,10);break;
+                    case "analysis":
+                        g.DrawLines(p,new[]{new PointF(3,3),new PointF(3,17),new PointF(17,17)});
+                        g.DrawLine(p,7,13,7,9);g.DrawLine(p,11,13,11,5);g.DrawLine(p,15,13,15,7);break;
+                    case "folder":
+                        g.DrawPolygon(p,new[]{new PointF(2,5),new PointF(8,5),new PointF(10,7),new PointF(18,7),new PointF(18,16),new PointF(2,16)});break;
+                    case "update":
+                        g.DrawArc(p,3,3,14,14,32,280);
+                        g.DrawLines(p,new[]{new PointF(17,3),new PointF(17,8),new PointF(12,8)});break;
+                }
+            }
+            var old=Image;Image=bitmap;old?.Dispose();
+        }
+        protected override void Dispose(bool disposing){if(disposing){var old=Image;Image=null;old?.Dispose();}base.Dispose(disposing);}
+    }
+    internal bool HasUnifiedChrome => chrome.BackColor==Surface&&title.BackColor==Surface&&controls.BackColor==Surface&&
+        controls.Controls.OfType<Button>().All(b=>b.BackColor==Surface&&b.Image!=null&&!string.IsNullOrEmpty(b.AccessibleName));
 
     protected void AddContent(Control content)
     {
