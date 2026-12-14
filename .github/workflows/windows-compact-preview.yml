@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   compact-preview:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'evaluation/windows-overwrite-setup'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'evaluation/windows-unified-chrome'
     runs-on: windows-2025
     timeout-minutes: 35
     env:
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: moyashimisosoup/time-estimate-checker
-          ref: 6ccc4d7273b3b6eb92de5f9aecc7dcbb2955dd3a
+          ref: 45d5d189f4867d90b3ed775796e9aca5e79d8b3e
           path: previous-owner-source
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -50,9 +50,9 @@ jobs:
         shell: pwsh
         run: |
           if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
-          dotnet publish previous-owner-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.7 -o "$env:RUNNER_TEMP\tec-compact-old"
+          dotnet publish previous-owner-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.8 -o "$env:RUNNER_TEMP\tec-compact-old"
           if ($LASTEXITCODE -ne 0) { throw "Initial build failed" }
-          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.8 -o "$env:RUNNER_TEMP\tec-compact-new"
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.9 -o "$env:RUNNER_TEMP\tec-compact-new"
           if ($LASTEXITCODE -ne 0) { throw "New build failed" }
       - name: Build reviewed offline worker
         shell: pwsh
@@ -77,16 +77,16 @@ jobs:
       - name: Retain notice review (not authorization to publish)
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-0.6.8-release-notice-review
+          name: time-estimate-checker-0.6.9-release-notice-review
           path: ${{ runner.temp }}/tec-release-notice-review/
           if-no-files-found: error
           retention-days: 7
-      - name: Build exact Setup and exercise real v0.6.7 to v0.6.8 upgrade
+      - name: Build exact Setup and exercise real v0.6.8 to v0.6.9 upgrade
         run: python distribution/build_compact_preview.py
       - name: Retain evaluation Setup and matching upgrade bundle only after success
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-compact-preview-0.6.8
+          name: time-estimate-checker-compact-preview-0.6.9
           path: ${{ runner.temp }}/tec-compact-delivery/
           if-no-files-found: error
           retention-days: 7
