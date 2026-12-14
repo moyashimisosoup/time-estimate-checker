@@ -497,6 +497,7 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            PreviewApproval.SelfTest();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await core.ExecuteScriptAsync("""
@@ -526,6 +527,11 @@ internal sealed class TimerWindow : RoundedWindow
             if(!mini)throw new InvalidOperationException("compact not entered");
             await CycleCompactAsync();
             await WaitTrue(core,"document.body.classList.contains('micro')");
+            await WaitTrue(core,"getComputedStyle(document.querySelector('#pause .pause-icon')).display==='block' && getComputedStyle(document.querySelector('#pause .resume-icon')).display==='none' && getComputedStyle(document.querySelector('#finish .micro-icon')).display==='block'");
+            await core.ExecuteScriptAsync("document.getElementById('pause').click()");
+            await WaitTrue(core,"!writerBusy && state.active?.status==='paused' && document.getElementById('pause').getAttribute('aria-label')==='再開' && getComputedStyle(document.querySelector('#pause .resume-icon')).display==='block'");
+            await core.ExecuteScriptAsync("document.getElementById('pause').click()");
+            await WaitTrue(core,"!writerBusy && state.active?.status!=='paused' && document.getElementById('pause').getAttribute('aria-label')==='中断'");
             await core.ExecuteScriptAsync("document.getElementById('finish').click();");
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===2");
             await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
