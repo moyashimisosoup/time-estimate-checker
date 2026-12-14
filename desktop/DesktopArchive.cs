@@ -44,7 +44,6 @@ internal sealed class DesktopArchive
         Validate(text);SafeDirectory(root);
         string current=CurrentPath,previous=Path.Combine(root,"records.previous.json");
         PlainFile(current);PlainFile(previous);
-        if(lastText==text && File.Exists(current))return;
         // Never replace a malformed or unrelated existing file.
         if(File.Exists(current))
         {
