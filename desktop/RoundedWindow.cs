@@ -13,6 +13,8 @@ internal class RoundedWindow : Form
     internal static Color Ink => Dark ? Color.FromArgb(241,247,245) : Color.FromArgb(19,27,43);
     internal static Color Muted => Dark ? Color.FromArgb(207,234,224) : Color.FromArgb(47,74,99);
     internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
+    private readonly System.Windows.Forms.Timer revealTimer=new(){Interval=100};
+    private bool autoHide, keyboardReveal;
     private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
     private static bool ReadDark()
@@ -44,7 +46,8 @@ internal class RoundedWindow : Form
         title.BackColor=Surface;
         controls.BackColor=Surface;
         hints.SetToolTip(title,"ドラッグして移動");
-        FormClosed+=(_,_)=>hints.Dispose();
+        revealTimer.Tick+=(_,_)=>RefreshChrome(Bounds.Contains(Cursor.Position)||keyboardReveal);
+        FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();};
         title.MouseDown += Drag;
         chrome.MouseDown += Drag;
         chrome.Controls.Add(title);
@@ -74,7 +77,9 @@ internal class RoundedWindow : Form
     private sealed class ChromeButton : Button
     {
         private readonly string kind;
-        internal ChromeButton(string kind,string text){this.kind=kind;RebuildIcon();}
+        private readonly string label;
+        internal ChromeButton(string kind,string text){this.kind=kind;label=text;RebuildIcon();}
+        internal void UseCompact(bool compact){Text=compact?"":label;AutoSize=!compact&&label.Length>0;if(!AutoSize)Size=MinimumSize;}
         protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);RebuildIcon();}
         private void RebuildIcon()
         {
@@ -88,6 +93,8 @@ internal class RoundedWindow : Form
                 {
                     case "close":g.DrawLine(p,5,5,15,15);g.DrawLine(p,15,5,5,15);break;
                     case "minimize":g.DrawLine(p,4,10,16,10);break;
+                    case "size":
+                        g.DrawRectangle(p,3,4,14,12);g.DrawRectangle(p,10,10,7,6);break;
                     case "analysis":
                         g.DrawLines(p,new[]{new PointF(3,3),new PointF(3,17),new PointF(17,17)});
                         g.DrawLine(p,7,13,7,9);g.DrawLine(p,11,13,11,5);g.DrawLine(p,15,13,15,7);break;
@@ -105,6 +112,27 @@ internal class RoundedWindow : Form
     internal bool HasUnifiedChrome => chrome.BackColor==Surface&&title.BackColor==Surface&&controls.BackColor==Surface&&
         controls.Controls.OfType<Button>().All(b=>b.BackColor==Surface&&b.Image!=null&&!string.IsNullOrEmpty(b.AccessibleName));
 
+    // In compact mode collapse the actual native bar, not merely its text.
+    // Poll screen coordinates: WebView2 child HWNDs do not bubble MouseEnter.
+    protected void SetAutoHideChrome(bool compact)
+    {
+        autoHide=compact;keyboardReveal=false;
+        title.Visible=!compact;
+        foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseCompact(compact);
+        if(compact){RefreshChrome(Bounds.Contains(Cursor.Position));revealTimer.Start();}
+        else{revealTimer.Stop();RefreshChrome(true);}
+    }
+    internal bool ChromeShown=>chrome.Visible;
+    internal void RefreshChrome(bool show)
+    {
+        if(!autoHide)show=true;
+        if(chrome.Visible!=show)chrome.Visible=show;
+    }
+    protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+    {
+        if(autoHide&&keyData==Keys.F10){keyboardReveal=!keyboardReveal;RefreshChrome(keyboardReveal||Bounds.Contains(Cursor.Position));if(keyboardReveal)controls.Controls.OfType<Button>().FirstOrDefault()?.Focus();return true;}
+        return base.ProcessCmdKey(ref msg,keyData);
+    }
     protected void AddContent(Control content)
     {
         content.Dock=DockStyle.Fill;
