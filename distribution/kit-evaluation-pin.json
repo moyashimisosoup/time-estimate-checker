@@ -10,6 +10,7 @@
     "scripts/windows_update_core.py": "fa95325c78c58568d17d48856c5a83b35f6f810d",
     "scripts/windows_update_worker.py": "1623e0f2f51a777c0a8877245c5ca490d535752d",
     "templates/windows-distribution/fixture.iss.tpl": "12d82df8318b761e796033fe8b8ffcc8dd61aa28",
-    "templates/windows-distribution/stable-launcher.cs.tpl": "4d55841cb0ae3929669a397be95f923ecf1b8e9c"
+    "templates/windows-distribution/stable-launcher.cs.tpl": "4d55841cb0ae3929669a397be95f923ecf1b8e9c",
+    "scripts/windows_public_feed.py": "b8585a6bb6f2dd801eed5595033c82c61a571ea5"
   }
 }

@@ -1,0 +1,92 @@
+name: Windows compact desktop installer and update evaluation
+on:
+  pull_request:
+    branches: [main, evaluation/windows-owner-install, evaluation/windows-compact-desktop, evaluation/windows-inline-update]
+    paths: ['distribution/**','desktop/**','index.html','global.json','tests/distribution_evaluation.py','.github/workflows/windows-compact-preview.yml']
+permissions:
+  contents: read
+jobs:
+  compact-preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'evaluation/windows-overwrite-setup'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: a3c305f207b3dd64a675352b46f4275344d65b3a
+          path: af-reviewed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 3f03293681cd914422b4d05681436696d79bd8bf
+          path: af-license-record
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/time-estimate-checker
+          ref: 6ccc4d7273b3b6eb92de5f9aecc7dcbb2955dd3a
+          path: previous-owner-source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact kit and license scope
+        run: python tests/distribution_evaluation.py audit
+      - name: Build actual previous and new app
+        shell: pwsh
+        run: |
+          if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
+          dotnet publish previous-owner-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.7 -o "$env:RUNNER_TEMP\tec-compact-old"
+          if ($LASTEXITCODE -ne 0) { throw "Initial build failed" }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.8 -o "$env:RUNNER_TEMP\tec-compact-new"
+          if ($LASTEXITCODE -ne 0) { throw "New build failed" }
+      - name: Build reviewed offline worker
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: pyinstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw "Worker dependency install failed" }
+          $out=Join-Path $env:RUNNER_TEMP 'tec-owner-worker'
+          python -m PyInstaller --noconfirm --clean --onefile --console --name af-update-worker --distpath "$out/dist" --workpath "$out/build" --specpath "$out" af-reviewed-source/scripts/windows_update_worker.py
+          if ($LASTEXITCODE -ne 0) { throw "Worker build failed" }
+          "TEC_FROZEN_WORKER=$out/dist/af-update-worker.exe" >> $env:GITHUB_ENV
+      - name: Verify and freeze exact AF public-preview feed (mocked network tests)
+        shell: pwsh
+        run: |
+          python -m unittest discover -s af-reviewed-source/scripts -p test_windows_public_feed.py
+          if ($LASTEXITCODE -ne 0) { throw "Feed contract tests failed" }
+          $out=Join-Path $env:RUNNER_TEMP 'tec-owner-feed'
+          python -m PyInstaller --noconfirm --clean --onefile --console --name af-preview-feed --distpath "$out/dist" --workpath "$out/build" --specpath "$out" af-reviewed-source/scripts/windows_public_feed.py
+          if ($LASTEXITCODE -ne 0) { throw "Feed build failed" }
+          "TEC_FROZEN_FEED=$out/dist/af-preview-feed.exe" >> $env:GITHUB_ENV
+      - name: Collect exact dependency notice evidence
+        run: python distribution/collect_release_notices.py
+      - name: Retain notice review (not authorization to publish)
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-estimate-checker-0.6.8-release-notice-review
+          path: ${{ runner.temp }}/tec-release-notice-review/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build exact Setup and exercise real v0.6.7 to v0.6.8 upgrade
+        run: python distribution/build_compact_preview.py
+      - name: Retain evaluation Setup and matching upgrade bundle only after success
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-estimate-checker-compact-preview-0.6.8
+          path: ${{ runner.temp }}/tec-compact-delivery/
+          if-no-files-found: error
+          retention-days: 7
