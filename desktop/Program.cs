@@ -190,7 +190,7 @@ internal sealed class TimerWindow : RoundedWindow
         }
         else
         {
-            mini=false;micro=false;TopMost=false;
+            mini=false;micro=false;TopMost=false;SetGlass(false);
             compactSize.Visible=false;SetAutoHideChrome(false);
             MinimumSize=LogicalSize(310,260);
             Bounds=normalBounds;
@@ -208,9 +208,10 @@ internal sealed class TimerWindow : RoundedWindow
         if(!ready||!mini||view.CoreWebView2==null)return;
         if(!micro)
         {
-            micro=true;
+            micro=true;SetGlass(true);
+            MinimumSize=LogicalSize(190,110);
             await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.add('micro')");
-            ClientSize=LogicalSize(232,148);
+            ClientSize=LogicalSize(190,110);
             ClampToScreen();
         }
         else
@@ -777,8 +778,13 @@ internal sealed class TimerWindow : RoundedWindow
             RefreshChrome(true);
             if(!ChromeShown)throw new InvalidOperationException("mini menu did not reveal");
             await CycleCompactAsync();
-            if(!micro||ClientSize.Width>LogicalSize(232,148).Width)throw new InvalidOperationException("micro size");
+            if(!micro||ClientSize.Width>LogicalSize(190,110).Width)throw new InvalidOperationException("micro size");
             if(await core.ExecuteScriptAsync("document.body.classList.contains('micro')")!="true")throw new InvalidOperationException("micro layout");
+            RefreshChrome(false);
+            if(Math.Abs(Opacity-0.78)>0.01)throw new InvalidOperationException("micro opacity");
+            RefreshChrome(true);
+            if(Opacity!=1)throw new InvalidOperationException("micro hover opacity");
+            RefreshChrome(false);
             var finish = await core.ExecuteScriptAsync("""
                 (() => {
                   document.getElementById("finish").click();
@@ -788,7 +794,7 @@ internal sealed class TimerWindow : RoundedWindow
                 """);
             if (finish != "true") throw new InvalidOperationException("finish/storage");
             for (int i = 0; i < 30 && TopMost; i++) await Task.Delay(100);
-            if (TopMost || mini) throw new InvalidOperationException("restore window");
+            if (TopMost || mini || Opacity!=1) throw new InvalidOperationException("restore window");
             ExitCode = 0;
             Close();
         }
