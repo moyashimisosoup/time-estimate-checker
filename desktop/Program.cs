@@ -15,7 +15,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         string mode = args.Length == 0 ? "" : args[0];
-        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish" or "--af-update-request-smoke";
+        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish" or "--af-update-request-smoke" or "--smoke-dual-desktop";
         bool restart = mode is "--smoke-restart-start" or "--smoke-restart-finish";
         if (args.Length != (restart ? 2 : smoke ? 1 : 0)) return 2;
         if (mode == "--af-update-smoke" && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AF_WINDOWS_SMOKE_DATA_ROOT"))) return 2;
@@ -103,7 +103,7 @@ internal static class Program
     }
 }
 
-internal sealed class TimerWindow : Form
+internal sealed class TimerWindow : RoundedWindow
 {
     private const string Origin = "https://time-estimate-checker.local/";
     private const string Page = Origin + "index.html";
@@ -116,6 +116,12 @@ internal sealed class TimerWindow : Form
     private bool mini;
     private bool ready;
     private bool updateBusy;
+    private readonly DesktopArchive archive;
+    private readonly System.Windows.Forms.Timer archiveTimer = new() { Interval = 1500 };
+    private bool archiveBusy, closingApproved, closingAnalysis, analysisOpening, closeCheck;
+    private CoreWebView2Environment? environment;
+    private AnalysisWindow? analysis;
+    private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
     // offline fixture and ordinary portable builds. This is a UI eligibility
@@ -138,24 +144,28 @@ internal sealed class TimerWindow : Form
     }
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, string smokeMode)
+    public TimerWindow(string root, string smokeMode) : base("時間チェッカー")
     {
         dataRoot = root;
+        archive = new DesktopArchive(root);
         mode = smokeMode;
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         Text = "時間の見積もりの甘さチェッカー";
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(420, 620);
+        ClientSize = new Size(350, 350);
         MinimumSize = new Size(310, 260);
-        Controls.Add(view);
+        AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync());
+        AddContent(view);
+        archiveTimer.Tick += async (_,_)=>await AutoArchiveAsync();
+        FormClosing += CheckCloseAsync;
         Shown += async (_, _) =>
         {
-            if (smoke) { smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
+            if (smoke) { if(mode=="--smoke-dual-desktop")smokeDeadline.Interval=45000; smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
             await InitializeAsync();
         };
-        FormClosed += (_, _) => smokeDeadline.Dispose();
+        FormClosed += (_, _) => {archiveTimer.Dispose();smokeDeadline.Dispose();if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}};
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
@@ -171,8 +181,8 @@ internal sealed class TimerWindow : Form
             mini = true;
             TopMost = true;
             Text = "時間チェッカー";
-            MinimumSize = LogicalSize(305, 230);
-            ClientSize = LogicalSize(320, 240);
+            MinimumSize = LogicalSize(305, 245);
+            ClientSize = LogicalSize(320, 260);
         }
         else
         {
@@ -187,47 +197,49 @@ internal sealed class TimerWindow : Form
             Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
 
-    private async Task InitializeAsync()
+    private async Task<CoreWebView2> ConfigureViewAsync(WebView2 target, CoreWebView2Environment env, string role)
     {
-        try
-        {
-            var assets = Path.Combine(AppContext.BaseDirectory, "assets");
-            if (!File.Exists(Path.Combine(assets, "index.html"))) throw new IOException("内蔵HTMLがありません。");
-            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(dataRoot, "webview2"));
-            await view.EnsureCoreWebView2Async(env);
-            var core = view.CoreWebView2;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.IsWebMessageEnabled = true;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.SetVirtualHostNameToFolderMapping("time-estimate-checker.local", assets, CoreWebView2HostResourceAccessKind.Deny);
-            core.NavigationStarting += (_, e) => { if (!IsPage(e.Uri)) e.Cancel = true; };
-            core.NewWindowRequested += (_, e) => e.Handled = true;
-            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-            core.WebResourceRequested += (_, e) =>
+        var assets=Path.Combine(AppContext.BaseDirectory,"assets");
+        if(!File.Exists(Path.Combine(assets,"index.html")))throw new IOException("内蔵HTMLがありません。");
+        await target.EnsureCoreWebView2Async(env);
+        var core=target.CoreWebView2;
+        core.Settings.AreDevToolsEnabled=false;
+        core.Settings.AreDefaultContextMenusEnabled=false;
+        core.Settings.AreHostObjectsAllowed=false;
+        core.Settings.IsWebMessageEnabled=true;
+        core.Settings.AreDefaultScriptDialogsEnabled=false;
+        core.SetVirtualHostNameToFolderMapping("time-estimate-checker.local",assets,CoreWebView2HostResourceAccessKind.Deny);
+        core.NavigationStarting+=(_,e)=>{if(!IsPage(e.Uri))e.Cancel=true;};
+        core.NewWindowRequested+=(_,e)=>e.Handled=true;
+        core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+        core.DownloadStarting+=(_,e)=>SaveLocalExport(core,e);
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested+=(_,e)=>{
+            if(IsPage(e.Request.Uri)||e.Request.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal))return;
+            e.Response=env.CreateWebResourceResponse(null,403,"Blocked","");
+        };
+        core.WebMessageReceived+=(_,e)=>{
+            if(!IsPage(e.Source))return;
+            try
             {
-                if (IsPage(e.Request.Uri) || e.Request.Uri.StartsWith("blob:" + Origin, StringComparison.Ordinal)) return;
-                e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
-            };
-            core.WebMessageReceived += (_, e) =>
-            {
-                if (!IsPage(e.Source)) return;
-                try
+                switch(e.TryGetWebMessageAsString())
                 {
-                    switch (e.TryGetWebMessageAsString())
-                    {
-                        case "mini:on": SetMini(true); break;
-                        case "mini:off": SetMini(false); break;
-                        case "update:request":
-                            if (!smoke && IsManagedEvaluationPayload()) _ = RequestUpdateAsync(core);
-                            break;
-                    }
+                    case "mini:on": if(role=="timer")SetMini(true);break;
+                    case "mini:off": if(role=="timer")SetMini(false);break;
+                    case "analysis:open": if(role=="timer")_ = OpenAnalysisAsync();break;
+                    case "analysis:close": if(role=="analysis")analysis?.Close();break;
+                    case "analysis:fallback-close": if(role=="timer")ClientSize=LogicalSize(350,350);break;
+                    case "records:reload": _ = ReloadViewAsync(core);break;
+                    case "records:changed": if(!smoke&&!closeCheck&&!updateBusy)_ = AutoArchiveAsync();break;
+                    case "update:request": if(!smoke&&IsManagedEvaluationPayload())_ = RequestUpdateAsync(core);break;
                 }
-                catch (ArgumentException) { }
-            };
-            // Only the local page can ask the host to change its own window size.
+            }
+            catch(ArgumentException){}
+        };
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "Object.defineProperty(window,'tecDesktopDual',{value:"+ (DualMode?"true":"false")+
+            "});Object.defineProperty(window,'tecDesktopRole',{value:"+JsonSerializer.Serialize(role)+"});");
+        if(role=="timer")
             await core.AddScriptToExecuteOnDocumentCreatedAsync("""
                 document.addEventListener("DOMContentLoaded", () => {
                     const send = () => window.chrome.webview.postMessage(document.body.classList.contains("mini") ? "mini:on" : "mini:off");
@@ -235,45 +247,270 @@ internal sealed class TimerWindow : Form
                     send();
                 });
                 """);
-            core.NavigationCompleted += async (_, e) =>
-            {
-                if (ready) return;
-                if (!e.IsSuccess) { Fail("内蔵画面を読み込めませんでした。"); return; }
-                ready = true;
-                if (smoke)
+        return core;
+    }
+
+    // Explicit exports are local files only. No path is accepted from page
+    // messages; only the application's fixed export names may be saved.
+    private static readonly HashSet<string> ExportNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "time-estimate-prediction-trials.json","time-estimate-ai-instructions.md","time-estimate-ai-analysis.md",
+        "time-estimates-transfer.json","time-estimates-received.json","time-estimates-conflict-recovery.json",
+        "time-estimates.csv","time-estimates-timer-only.json","time-estimates.json"
+    };
+    private void SaveLocalExport(CoreWebView2 core,CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Handled=true;
+        try
+        {
+            var download=e.DownloadOperation;
+            string filename=Path.GetFileName(e.ResultFilePath);
+            // Chromium may number a suggested file name because its ordinary
+            // Downloads folder already contains a file; canonicalize only a
+            // bounded suffix before matching the allowlist.
+            filename=System.Text.RegularExpressions.Regex.Replace(filename,@" \([0-9]{1,6}\)(?=\.[^.]+$)","");
+            if(!download.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal)||!ExportNames.Contains(filename))
+                throw new IOException("出力元またはファイル名を確認できません。");
+            string folder=Path.Combine(dataRoot,"exports");
+            DesktopArchive.SafeDirectory(folder);
+            string file=Path.Combine(folder,Path.GetFileNameWithoutExtension(filename)+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]+Path.GetExtension(filename));
+            if(File.Exists(file)||Directory.Exists(file))throw new IOException("出力先が重複しています。");
+            e.ResultFilePath=file;
+            EventHandler<object>? changed=null;
+            changed=async (_,_)=>{
+                try
                 {
-                    if (mode == "--smoke-restart-start") await RestartStartAsync(core);
-                    else if (mode == "--smoke-restart-finish") await RestartFinishAsync(core);
-                    else if (mode == "--af-update-request-smoke") await UpdateRequestSmokeAsync(core);
+                    if(download.State==CoreWebView2DownloadState.InProgress)return;
+                    download.StateChanged-=changed;
+                    string result=download.State==CoreWebView2DownloadState.Completed&&File.Exists(file)
+                        ?"記録フォルダーの exports に保存しました。":"ファイルを保存できませんでした。";
+                    await core.ExecuteScriptAsync("document.getElementById('message').textContent="+JsonSerializer.Serialize(result));
+                }
+                catch{}
+            };
+            download.StateChanged+=changed;
+        }
+        catch
+        {
+            e.Cancel=true;
+            _=core.ExecuteScriptAsync("document.getElementById('message').textContent='ファイルを安全に保存できませんでした。記録フォルダーを確認してください。'");
+        }
+    }
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            environment=await CoreWebView2Environment.CreateAsync(userDataFolder:Path.Combine(dataRoot,"webview2"));
+            var core=await ConfigureViewAsync(view,environment,"timer");
+            core.NavigationCompleted+=async (_,e)=>{
+                if(ready)return;
+                if(!e.IsSuccess){Fail("内蔵画面を読み込めませんでした。");return;}
+                ready=true;
+                if(smoke)
+                {
+                    if(mode=="--smoke-restart-start")await RestartStartAsync(core);
+                    else if(mode=="--smoke-restart-finish")await RestartFinishAsync(core);
+                    else if(mode=="--af-update-request-smoke")await UpdateRequestSmokeAsync(core);
+                    else if(mode=="--smoke-dual-desktop")await DualSmokeAsync(core);
                     else await SmokeAsync(core);
                 }
-                else if (IsManagedEvaluationPayload())
+                else
                 {
-                    await core.ExecuteScriptAsync("""
-                        (() => {
-                            const archive = document.getElementById("archive");
-                            if (!archive || document.getElementById("desktopUpdateRequest")) return;
-                            const section = document.createElement("div");
-                            section.className = "dash-card";
-                            const heading = document.createElement("h3");
-                            heading.textContent = "Windows版の更新";
-                            const note = document.createElement("p");
-                            note.className = "history-note";
-                            note.textContent = "記録をバックアップしてから更新画面を開きます。自動で通信・更新はしません。";
-                            const button = document.createElement("button");
-                            button.id = "desktopUpdateRequest";
-                            button.type = "button";
-                            button.textContent = "バックアップして更新画面へ";
-                            button.addEventListener("click", () => window.chrome.webview.postMessage("update:request"));
-                            section.append(heading, note, button);
-                            archive.append(section);
-                        })()
-                        """);
+                    await AutoArchiveAsync();
+                    archiveTimer.Start();
                 }
             };
             core.Navigate(Page);
         }
-        catch (Exception e) { Fail(e.Message); }
+        catch(Exception e){Fail(e.Message);}
+    }
+
+    private async Task ReloadViewAsync(CoreWebView2 core)
+    {
+        var parent=analysis is {IsDisposed:false}? (IWin32Window)analysis : this;
+        if(MessageBox.Show(parent,"編集中の内容を破棄して記録を再読み込みしますか？","記録の再読み込み",
+            MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+        try{await core.ExecuteScriptAsync("desktopRefresh(true)");}catch{}
+    }
+
+    private async Task OpenAnalysisAsync()
+    {
+        if(!ready||!DualMode||analysisOpening||updateBusy||closeCheck||IsDisposed)return;
+        if(analysis is {IsDisposed:false})
+        {
+            if(analysis.WindowState==FormWindowState.Minimized)analysis.WindowState=FormWindowState.Normal;
+            analysis.Activate();return;
+        }
+        analysisOpening=true;
+        try
+        {
+            if(await view.CoreWebView2.ExecuteScriptAsync("coordinatedWriter")!="true")
+            {
+                if(smoke)throw new InvalidOperationException("Web Locks unavailable");
+                MessageBox.Show(this,"WebView2の更新が必要です。今回は1画面で分析を開きます。","履歴・分析");
+                ClientSize=LogicalSize(820,680);
+                await view.CoreWebView2.ExecuteScriptAsync("setHistory(true);document.getElementById('closeHistory').style.display='block';document.getElementById('closeHistory').onclick=()=>{setHistory(false);window.chrome.webview.postMessage('analysis:fallback-close')};");
+                return;
+            }
+            var window=new AnalysisWindow(
+                ()=>OpenRecordsFolder(),
+                !smoke&&IsManagedEvaluationPayload()? ()=>_ = RequestUpdateAsync(view.CoreWebView2) : null);
+            analysis=window;closingAnalysis=false;
+            window.FormClosing+=CheckAnalysisCloseAsync;
+            window.FormClosed+=(_,_)=>{if(analysis==window)analysis=null;};
+            window.Show();
+            var core=await ConfigureViewAsync(window.View,environment!,"analysis");
+            var navigation=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            core.NavigationCompleted+=(_,e)=>navigation.TrySetResult(e.IsSuccess);
+            core.Navigate(Page);
+            if(!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12)) ||
+               await core.ExecuteScriptAsync("desktopRole==='analysis' && coordinatedWriter && document.body.classList.contains('history-open')")!="true")
+                throw new InvalidOperationException("分析ウィンドウを開けませんでした。");
+        }
+        catch(Exception e)
+        {
+            if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}
+            if(smoke)throw;
+            MessageBox.Show(this,e.Message,"履歴・分析",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        finally{analysisOpening=false;}
+    }
+
+    private async void CheckAnalysisCloseAsync(object? sender, FormClosingEventArgs e)
+    {
+        if(closingAnalysis||closingApproved||analysisOpening||analysis==null)return;
+        e.Cancel=true;
+        if(updateBusy||closeCheck)return;
+        var window=analysis;
+        try
+        {
+            if(window.View.CoreWebView2!=null && await window.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
+                MessageBox.Show(window,"編集中の内容は保存されません。閉じますか？","履歴・分析",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            closingAnalysis=true;window.Close();
+        }
+        catch{closingAnalysis=true;window.Close();}
+    }
+
+    private void OpenRecordsFolder()
+    {
+        try{DesktopArchive.SafeDirectory(dataRoot);Process.Start(new ProcessStartInfo(dataRoot){UseShellExecute=true});}
+        catch(Exception e){MessageBox.Show(this,e.Message,"記録フォルダー");}
+    }
+
+    private async Task<bool> AutoArchiveAsync(bool final=false)
+    {
+        if(!ready||archiveBusy||IsDisposed)return false;
+        archiveBusy=true;
+        try
+        {
+            using var doc=JsonDocument.Parse(await view.CoreWebView2.ExecuteScriptAsync("desktopArchiveSnapshot()"));
+            var value=doc.RootElement;
+            if(!value.GetProperty("ok").GetBoolean()){if(final&&!smoke)await ArchiveStatusAsync("記録を確認できず、自動保存を保留しています。");return false;}
+            if(value.TryGetProperty("empty",out var empty)&&empty.GetBoolean())
+            {
+                if(archive.HasExisting)throw new IOException("元の記録領域が空のため、既存のJSONは上書きしません。");
+            }
+            else archive.Save(value.GetProperty("text").GetString()??throw new IOException("記録がありません。"));
+            if(!smoke)await ArchiveStatusAsync("");
+            return true;
+        }
+        catch(Exception)
+        {
+            if(!smoke&&!IsDisposed)await ArchiveStatusAsync("JSONの自動保存に失敗しました。記録フォルダーを確認してください。元の計測記録は保持します。");
+            return false;
+        }
+        finally{archiveBusy=false;}
+    }
+
+    private async Task ArchiveStatusAsync(string text)
+    {
+        try
+        {
+            await view.CoreWebView2.ExecuteScriptAsync("(()=>{let p=document.getElementById('desktopArchiveStatus');if(!p){p=document.createElement('p');p.id='desktopArchiveStatus';p.className='history-note';document.getElementById('message').after(p);}p.textContent="+JsonSerializer.Serialize(text)+";p.hidden=!p.textContent;})()");
+        }
+        catch{}
+    }
+
+    private async void CheckCloseAsync(object? sender,FormClosingEventArgs e)
+    {
+        if(smoke||closingApproved||!ready)return;
+        e.Cancel=true;
+        if(closeCheck||updateBusy)return;
+        closeCheck=true;
+        try
+        {
+            if(analysis is {IsDisposed:false} a && a.View.CoreWebView2!=null &&
+               await a.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
+               MessageBox.Show(a,"編集中の内容は保存されません。終了しますか？","終了の確認",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            Enabled=false;if(analysis is {IsDisposed:false})analysis.Enabled=false;
+            archiveTimer.Stop();
+            for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
+            bool saved=await AutoArchiveAsync(true);
+            if(!saved&&MessageBox.Show(this,"JSONへの自動保存を確認できませんでした。計測記録は元の保存領域に残ります。終了しますか？",
+                "自動保存",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)!=DialogResult.OK){archiveTimer.Start();return;}
+            closingApproved=true;
+            if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}
+            Close();
+        }
+        finally{closeCheck=false;if(!IsDisposed&&!closingApproved){Enabled=true;if(analysis is {IsDisposed:false})analysis.Enabled=true;}}
+    }
+
+    private async Task DualSmokeAsync(CoreWebView2 core)
+    {
+        try
+        {
+            async Task WaitTrue(CoreWebView2 c,string js)
+            {
+                for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
+                throw new InvalidOperationException("dual view assertion: "+js);
+            }
+            if(FormBorderStyle!=FormBorderStyle.None||Region==null)throw new InvalidOperationException("rounded timer shell");
+            await core.ExecuteScriptAsync("document.getElementById('title').value='synthetic dual timer';document.querySelector('[data-min=\\\"5\\\"]').click();document.getElementById('form').requestSubmit();");
+            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer'");
+            if(!await AutoArchiveAsync())throw new IOException("active JSON mirror failed");
+            using(var activeDoc=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath)))
+                if(activeDoc.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("active JSON mirror contents");
+            await OpenAnalysisAsync();
+            if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null)throw new InvalidOperationException("rounded analysis shell");
+            var second=analysis.View.CoreWebView2;
+            await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
+            await WaitTrue(core,"!document.getElementById('running').hidden && document.getElementById('historyPanel').hidden");
+            await second.ExecuteScriptAsync("document.getElementById('retroToggle').click();document.getElementById('retroTitle').value='synthetic dual retro';document.getElementById('retroSave').click();");
+            await WaitTrue(second,"!writerBusy && state.records.length===1");
+            await WaitTrue(core,"!blocked && state.records.length===1 && !!state.active");
+            // An open editor must not overwrite a record added by another view.
+            await second.ExecuteScriptAsync("document.getElementById('retroToggle').click();document.getElementById('retroTitle').value='discarded synthetic draft';");
+            await core.ExecuteScriptAsync("document.getElementById('finish').click();");
+            await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===2");
+            await WaitTrue(second,"blocked && desktopHasDraft()");
+            await second.ExecuteScriptAsync("document.getElementById('retroSave').click();");
+            await WaitTrue(second,"!writerBusy && blocked");
+            await second.ExecuteScriptAsync("desktopRefresh(true)");
+            await WaitTrue(second,"!blocked && state.active===null && state.records.length===2 && !desktopHasDraft()");
+            if(!await AutoArchiveAsync())throw new IOException("JSON mirror failed");
+            using var data=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath));
+            if(data.RootElement.GetProperty("records").GetArrayLength()!=2||data.RootElement.GetProperty("active").ValueKind!=JsonValueKind.Null)
+                throw new IOException("JSON mirror contents");
+            if(!await AutoArchiveAsync())throw new IOException("repeat mirror failed");
+            using(var previous=JsonDocument.Parse(File.ReadAllText(Path.Combine(dataRoot,"records.previous.json"))))
+                if(previous.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("previous JSON snapshot");
+            // Real WebView2 blob download, local folder only, no save dialog.
+            await second.ExecuteScriptAsync("document.getElementById('json').click()");
+            string exports=Path.Combine(dataRoot,"exports");
+            string? exported=null;
+            for(int i=0;i<80;i++){
+                if(Directory.Exists(exports)){
+                    var files=Directory.GetFiles(exports,"time-estimates-*.json");
+                    if(files.Length==1){try{using var output=JsonDocument.Parse(File.ReadAllText(files[0]));if(output.RootElement.GetProperty("records").GetArrayLength()==2){exported=files[0];break;}}catch{}}
+                }
+                await Task.Delay(100);
+            }
+            if(exported==null)throw new IOException("local JSON export failed");
+            closingAnalysis=true;analysis.Close();
+            ExitCode=0;Close();
+        }
+        catch(Exception e){Fail(e.Message);}
     }
 
     private void Fail(string reason)
@@ -308,45 +545,49 @@ internal sealed class TimerWindow : Form
 
     private async Task RequestUpdateAsync(CoreWebView2 core)
     {
-        if (updateBusy || IsDisposed) return;
-        updateBusy = true;
+        if(updateBusy||closeCheck||IsDisposed||!IsManagedEvaluationPayload())return;
+        updateBusy=true;
+        var a=analysis;
+        IWin32Window owner=a is {IsDisposed:false}?a:this;
         try
         {
-            var snapshot = await ReadUpdateBackupAsync(core);
-            if (snapshot.Backup is null)
+            var first=await ReadUpdateBackupAsync(view.CoreWebView2);
+            if(first.Backup is null){MessageBox.Show(owner,first.Reason,"更新前の確認");return;}
+            if(a is {IsDisposed:false})
             {
-                MessageBox.Show(this, snapshot.Reason, "更新前の確認", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                var other=await ReadUpdateBackupAsync(a.View.CoreWebView2);
+                if(other.Backup is null||other.Backup!=first.Backup)
+                {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return;}
             }
-            if (MessageBox.Show(this,
-                "計測記録と予測記録を新しいJSONファイルに保存し、このアプリを閉じて更新画面へ戻ります。続けますか？",
-                "更新前の確認", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            using var dialog = new SaveFileDialog
-            {
-                Title = "更新前のバックアップ",
-                Filter = "JSONファイル (*.json)|*.json",
-                DefaultExt = "json",
-                AddExtension = true,
-                FileName = "time-estimates-before-update-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json",
-                OverwritePrompt = true
-            };
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            var current = await ReadUpdateBackupAsync(core);
-            if (current.Backup != snapshot.Backup)
-                throw new InvalidOperationException("保存内容が変わりました。もう一度確認してください。");
-            WriteNewBackup(dialog.FileName, snapshot.Backup);
-            var after = await ReadUpdateBackupAsync(core);
-            if (after.Backup != snapshot.Backup)
-                throw new InvalidOperationException("保存内容が変わりました。更新を中止しました。");
-            ExitCode = UpdateRequestExit;
-            Close();
+            if(MessageBox.Show(owner,"記録を自動バックアップして、更新画面を開きます。続けますか？","更新前の確認",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+            Enabled=false;if(a is {IsDisposed:false})a.Enabled=false;
+            archiveTimer.Stop();
+            for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
+            var current=await ReadUpdateBackupAsync(view.CoreWebView2);
+            if(current.Backup!=first.Backup)throw new IOException("記録が変わりました。再確認してください。");
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+                throw new IOException("分析画面の記録が変わりました。");
+            string folder=Path.Combine(dataRoot,"backups");
+            DesktopArchive.SafeDirectory(folder);
+            string file=Path.Combine(folder,"before-update-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".json");
+            WriteNewBackup(file,first.Backup);
+            if(!await AutoArchiveAsync(true)||(await ReadUpdateBackupAsync(view.CoreWebView2)).Backup!=first.Backup)
+                throw new IOException("バックアップの再確認に失敗しました。");
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+                throw new IOException("分析画面の記録が変わりました。");
+            closingApproved=true;
+            if(a is {IsDisposed:false}){closingAnalysis=true;a.Close();}
+            ExitCode=UpdateRequestExit;Close();
         }
-        catch (Exception e)
+        catch(Exception e)
         {
-            if (!IsDisposed) MessageBox.Show(this, "更新を開始しませんでした。\n" + e.Message, "更新前の確認",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if(!IsDisposed)MessageBox.Show(owner,"更新を開始しませんでした。\n"+e.Message,"更新前の確認",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
-        finally { updateBusy = false; }
+        finally
+        {
+            updateBusy=false;
+            if(!IsDisposed&&!closingApproved){Enabled=true;if(a is {IsDisposed:false})a.Enabled=true;archiveTimer.Start();}
+        }
     }
 
     private async Task UpdateRequestSmokeAsync(CoreWebView2 core)
@@ -476,5 +717,18 @@ internal sealed class TimerWindow : Form
             Close();
         }
         catch (Exception e) { Fail(e.Message); }
+    }
+}
+
+internal sealed class AnalysisWindow : RoundedWindow
+{
+    internal WebView2 View { get; }=new();
+    internal AnalysisWindow(Action openFolder,Action? update):base("履歴・分析")
+    {
+        ClientSize=new Size(860,700);
+        MinimumSize=new Size(340,320);
+        AddChrome("記録フォルダー","自動保存した記録フォルダーを開く",openFolder);
+        if(update!=null)AddChrome("更新","アプリの更新を開く",update);
+        AddContent(View);
     }
 }

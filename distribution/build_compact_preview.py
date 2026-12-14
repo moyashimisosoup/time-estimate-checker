@@ -1,0 +1,201 @@
+"""Hosted-only build of actual 0.6.6 and acceptance from reviewed 0.6.4 source.
+No production signature or publication. Reuses exact reviewed AF offline kit.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import time
+import uuid
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"tests"))
+from distribution_evaluation import audit,hosted_gate,run,digest,git
+KIT=ROOT/"af-reviewed-source"
+NOTICE=ROOT/"af-license-record"
+OLD=ROOT/"previous-owner-source"
+OLD_PIN="e8a07fe87fcf7e27f4aa7e23ee25119ae9274287"
+APP_ID="timeestimatechecker-preview"
+GUID="dd14f6d9-3499-44ca-aa25-3b4169d7d12d"
+
+def main():
+    hosted_gate()
+    audit()
+    assert git(OLD,"rev-parse","HEAD")==OLD_PIN
+    sys.path.insert(0,str(KIT/"scripts"))
+    import windows_dist as w
+    import build_windows_package as pack
+    import render_windows_installer as installer
+    import winreg
+    temp=Path(os.environ["RUNNER_TEMP"])
+    local=Path(os.environ["LOCALAPPDATA"])
+    p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
+           installer_guid=GUID,version="0.6.6",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+    w.validate_profile(p)
+    managed=local/APP_ID/"managed"
+    install=local/"Programs"/APP_ID
+    data=local/"TimeEstimateChecker"/"data"
+    assert not managed.parent.exists() and not install.exists() and not data.parent.exists()
+    data.mkdir(parents=True)
+    canary=data/"synthetic-canary.txt"
+    canary.write_bytes(b"synthetic-canary")
+    deliver=temp/"tec-compact-delivery"
+    deliver.mkdir()
+    csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    iscc=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
+    assert csc.is_file() and iscc.is_file()
+    with tempfile.TemporaryDirectory(dir=temp,prefix="tec-compact-") as folder:
+        work=Path(folder)
+        notice=NOTICE/"LICENSES/AF-WINDOWS-MIT.txt"
+        def package(profile,src,html):
+            names=sorted(x.relative_to(src).as_posix() for x in src.rglob("*") if x.is_file())
+            assert (src/profile["exe"]).is_file()
+            assert digest(src/"assets/index.html")==digest(html)
+            sdk_docs={"Microsoft.Web.WebView2.Core.xml","Microsoft.Web.WebView2.WinForms.xml","Microsoft.Web.WebView2.Wpf.xml"}
+            allowed={".exe",".dll",".json",".pdb",".html"}
+            assert all(Path(n).suffix.lower() in allowed or n in sdk_docs for n in names),names
+            assert not any(Path(n).name.lower() in {"settings.json","secrets.json","token.json","credentials.json"} for n in names)
+            dest=work/("package-"+profile["version"])
+            pack.build(profile,src,names,dest)
+            pf=work/(profile["version"]+".json")
+            pf.write_text(json.dumps(profile),encoding="utf-8")
+            return pf,dest/"manifest.json",dest/(APP_ID+"-update.zip")
+        pa=dict(p,version="0.6.4")
+        a=package(pa,temp/"tec-compact-old",OLD/"index.html")
+        b=package(p,temp/"tec-compact-new",ROOT/"index.html")
+        def setup_for(profile,bundle,source,upgrade):
+            version=profile["version"]
+            payload=work/("payload-"+version)
+            payload.mkdir()
+            (payload/"initial").mkdir()
+            launcher=payload/"AFLauncher.exe"
+            run([csc,"/nologo","/codepage:65001","/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
+                 "/reference:System.Web.Extensions.dll","/out:"+str(launcher),source])
+            shutil.copy2(launcher,payload/"Maintenance.exe")
+            shutil.copy2(os.environ["TEC_FROZEN_WORKER"],payload/"af-update-worker.exe")
+            shutil.copy2(notice,payload/"AF-WINDOWS-MIT.txt")
+            shutil.copy2(bundle[0],payload/"app-dist.json")
+            shutil.copy2(bundle[1],payload/"initial/manifest.json")
+            shutil.copy2(bundle[2],payload/"initial"/bundle[2].name)
+            names=["AFLauncher.exe","Maintenance.exe","af-update-worker.exe","AF-WINDOWS-MIT.txt","app-dist.json","initial/manifest.json","initial/"+bundle[2].name]
+            if upgrade:
+                shutil.copy2(os.environ["TEC_FROZEN_FEED"],payload/"af-preview-feed.exe")
+                names.append("af-preview-feed.exe")
+            iss=work/("owner-"+version+".iss")
+            trusted=digest(bundle[1])
+            installer.render(dict(profile,exe="AFLauncher.exe"),iss,build_root=payload,allowlist=names,bootstrap_sha256=trusted)
+            if upgrade:
+                # Adapt only the generated fixture, keep the reviewed AF core.
+                # The user explicitly runs this exact unsigned evaluation Setup.
+                # Bootstrap never resets the active version; apply only a newer
+                # bundled version via the same verified AF worker and health check.
+                text=iss.read_text(encoding="utf-8-sig")
+                anchor="    if BootstrapExit<>0 then RaiseException('Bootstrap failed. Existing data retained; inspect recovery status.');"
+                assert text.count(anchor)==1
+                text=text.replace(anchor,anchor+"\n"
+                    "    if not Exec(ExpandConstant('{app}\\AFLauncher.exe'), '--apply-bundled "+trusted+
+                    "', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, BootstrapExit) then RaiseException('Update could not start; existing data retained.');\n"
+                    "    if BootstrapExit<>0 then RaiseException('Update not applied; existing data retained. Open maintenance to inspect.');")
+                # User can find human-readable records from the stable install
+                # folder; do not put data into versioned payloads or installer-
+                # owned directories, which breaks removal/reinstallation.
+                icons="[Icons]\n"
+                assert text.count(icons)==1
+                text=text.replace(icons,icons+'Name: "{app}\\記録フォルダー"; Filename: "{localappdata}\\TimeEstimateChecker\\data"; Check: CreateRecordsShortcut\n')
+                # Windows folder shortcuts can resolve differently via WScript.
+                # Do not overwrite any existing shortcut or reject a legitimate
+                # reinstall just because its target is represented differently.
+                code="[Code]\n"
+                assert text.count(code)==1
+                text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
+                iss.write_text(text,encoding="utf-8-sig")
+            out=work/("out-"+version)
+            out.mkdir()
+            run([iscc,"/DPublishDir="+str(payload),"/DOutputDirPath="+str(out),iss],timeout=180)
+            setup=out/(APP_ID+"-Setup.exe")
+            assert setup.is_file()
+            return setup,launcher
+        old=setup_for(pa,a,OLD/"distribution/OwnerPreviewLauncher.cs",False)
+        new=setup_for(p,b,ROOT/"distribution/OwnerPreviewLauncher.cs",True)
+        def install_setup(item):
+            setup,launcher=item
+            log=work/("setup-"+uuid.uuid4().hex+".log")
+            try:
+                run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/DIR="+str(install),"/TASKS=desktopicon","/LOG="+str(log)],timeout=240)
+            except Exception:
+                if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-8000:])
+                raise
+            assert digest(install/"AFLauncher.exe")==digest(launcher)
+            assert digest(install/"Maintenance.exe")==digest(launcher)
+            assert digest(install/"AF-WINDOWS-MIT.txt")==digest(notice)
+        def worker(profile,cmd,*args,expected=0):
+            return run([install/"af-update-worker.exe","--profile",profile,"--managed-root",managed,cmd,*args],expected=expected,timeout=120)
+        def state():
+            return json.loads(worker(install/"app-dist.json","status"))
+        def app(version):
+            return managed/"versions"/version/p["exe"]
+        def fixture():
+            path=Path(tempfile.gettempdir())/("TimeEstimateChecker-restart-"+uuid.uuid4().hex)
+            path.mkdir()
+            return path
+        def uninstall():
+            run([next(install.glob("unins*.exe")),"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],timeout=180)
+            for _ in range(60):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\AppFactoryApps\\"+APP_ID):
+                        registered=True
+                except FileNotFoundError:registered=False
+                if not registered and (not install.exists() or not any(install.iterdir())):return
+                time.sleep(1)
+            raise RuntimeError("Uninstall not complete")
+        install_setup(old)
+        assert state()["active"]=="0.6.4"
+        f1=fixture()
+        run([app("0.6.4"),"--smoke-restart-start",f1],timeout=35)
+        worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
+        assert state()["active"]=="0.6.4" and state()["pending"] is None
+        install_setup(new)
+        assert state()["active"]=="0.6.6" and state()["previous"]=="0.6.4"
+        assert (install/"記録フォルダー.lnk").is_file()
+        assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
+        run([install/"af-preview-feed.exe","--help"],timeout=30)
+        run([app("0.6.6"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.6"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.6"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        install_setup(new)
+        assert state()["active"]=="0.6.6"
+        f2=fixture()
+        run([app("0.6.6"),"--smoke-restart-start",f2],timeout=35)
+        worker(install/"app-dist.json","rollback","--confirm")
+        assert state()["active"]=="0.6.4"
+        run([app("0.6.4"),"--smoke-restart-finish",f2],timeout=35)
+        assert canary.read_bytes()==b"synthetic-canary"
+        uninstall()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.6").is_file()
+        # Fresh install is a separate disposable hosted case. Only the exact
+        # test-created managed namespace is removed, never the app data root.
+        assert managed.parent==local/APP_ID and managed.parent.is_dir()
+        assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
+        shutil.rmtree(managed.parent)
+        install_setup(new)
+        assert state()["active"]=="0.6.6"
+        uninstall()
+        assert canary.read_bytes()==b"synthetic-canary"
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.6.exe")
+        shutil.copy2(b[1],deliver/"manifest.json")
+        shutil.copy2(b[2],deliver/b[2].name)
+        shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
+        shutil.copy2(ROOT/"distribution/OWNER_PREVIEW_README.txt",deliver/"README.txt")
+        evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
+                  "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
+                  "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
+                  "passed":["fresh Setup","0.6.4 rebuilt exact-source Setup to 0.6.6 bundled upgrade","wrong trusted digest refused",
+                            "paused record compatibility both directions","two native WebView2 windows and JSON mirror",
+                            "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help"],
+                  "not_tested":["physical Windows","actual GUI update click","signed channel and real online release","same-version damaged payload repair"]}
+        (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
+        print(json.dumps(evidence,indent=2))
+if __name__=="__main__":
+    main()

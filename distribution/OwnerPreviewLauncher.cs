@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.6.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.6.0")]
 internal static class OwnerPreviewLauncher
 {
     const string Id = "timeestimatechecker-preview";
@@ -23,6 +23,7 @@ internal static class OwnerPreviewLauncher
     static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Profile = Path.Combine(Dir, "app-dist.json");
     static readonly string Worker = Path.Combine(Dir, "af-update-worker.exe");
+    static readonly string Feed = Path.Combine(Dir, "af-preview-feed.exe");
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Id, "managed");
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 1048576, RecursionLimit = 16 };
 
@@ -105,6 +106,83 @@ internal static class OwnerPreviewLauncher
         }
         finally { File.Delete(temporary); }
     }
+    // The preview feed is not a signer; no download or apply without an
+    // independently authorized digest. Signed channels use the AF controller.
+    static Dictionary<string,object> Capture(string exe,string arguments,int timeout)
+    {
+        var start=new ProcessStartInfo(exe,arguments){UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Dir};
+        start.EnvironmentVariables.Remove("TEC_OWNER_PREVIEW_LAUNCH");
+        using(var child=Process.Start(start))
+        {
+            if(child==null)throw new IOException("CLI unavailable");
+            var output=child.StandardOutput.ReadToEndAsync();
+            var errors=child.StandardError.ReadToEndAsync();
+            if(!child.WaitForExit(timeout)){try{child.Kill();}catch{}throw new IOException("CLI timeout");}
+            if(!Task.WaitAll(new Task[]{output,errors},5000)||child.ExitCode!=0||output.Result.Length>1048576)
+                throw new IOException("CLI failed");
+            return Json.Deserialize<Dictionary<string,object>>(output.Result);
+        }
+    }
+    static Dictionary<string,object> Status()
+    {
+        TrustedProfile();
+        return Capture(Worker,"--profile "+Q(Profile)+" --managed-root "+Q(Root)+" status",30000);
+    }
+    static int ApplyBundled(string expected)
+    {
+        var p=TrustedProfile();
+        string manifest=Path.Combine(Dir,"initial","manifest.json");
+        if(!Regex.IsMatch(expected,@"\A[0-9a-f]{64}\z")||Digest(manifest)!=expected)
+            throw new IOException("Bundled manifest mismatch");
+        var m=ReadObject(manifest);
+        string target=VersionField(p);
+        if(VersionField(m)!=target||Field(m,"app_id")!=Id||Field(m,"channel")!="preview"||
+            Field(m,"architecture")!="x64"||Field(m,"filename")!=Id+"-update.zip")
+            throw new IOException("Wrong bundled package");
+        var state=Status();
+        if(Field(state,"active")==target)return 0;
+        if(new Version(target)<=new Version(Field(state,"high_water")))return 2;
+        return Apply(manifest,expected);
+    }
+    static string MakeWork()
+    {
+        string work=Path.Combine(Path.GetTempPath(),"tec-feed-"+System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        return work;
+    }
+    static Dictionary<string,object> FeedCommand(string work,string version,string command,int timeout)
+    {
+        var p=TrustedProfile();p["version"]=version;
+        string profile=Path.Combine(work,"profile.json"),feed=Path.Combine(work,"feed.json");
+        File.WriteAllText(profile,Json.Serialize(p));
+        File.WriteAllText(feed,Json.Serialize(new {schema_version=1,owner="moyashimisosoup",
+            repo="time-estimate-checker",channel="preview"}));
+        return Capture(Feed,"--profile "+Q(profile)+" --feed "+Q(feed)+" "+command,timeout);
+    }
+    static Dictionary<string,object> CheckOnline()
+    {
+        string version=Field(Status(),"high_water");
+        string work=MakeWork();
+        try{return FeedCommand(work,version,"check --current-version "+version+" --confirm-network",35000);}
+        finally{try{Directory.Delete(work,true);}catch{}}
+    }
+    static int DownloadAndApply(string version,string expected)
+    {
+        if(!Regex.IsMatch(version,@"\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z")||
+            !Regex.IsMatch(expected,@"\A[0-9a-f]{64}\z"))return 2;
+        string work=MakeWork();
+        try
+        {
+            string output=Path.Combine(work,"package");
+            var result=FeedCommand(work,version,"download --version "+version+" --trusted-manifest-sha256 "+
+                expected+" --output "+Q(output)+" --confirm-network",300000);
+            if(Field(result,"status")!="downloaded-and-checked"||Field(result,"version")!=version)return 2;
+            return Apply(Path.Combine(output,"manifest.json"),expected);
+        }
+        finally{try{Directory.Delete(work,true);}catch{}}
+    }
+
     static bool ConfirmBackup()
     {
         return MessageBox.Show("記録のバックアップを保存しましたか？\n本体の記録は削除しません。バックアップがない場合はキャンセルしてください。",
@@ -124,22 +202,46 @@ internal static class OwnerPreviewLauncher
     }
     static void Maintenance()
     {
-        using (var f = new Form {Text=Caption+" - メンテナンス", Width=510, Height=360, StartPosition=FormStartPosition.CenterScreen, MinimizeBox=false})
+        using (var f = new Form {Text=Caption+" - メンテナンス", Width=510, Height=410, StartPosition=FormStartPosition.CenterScreen, MinimizeBox=false})
         {
-            var title = new Label {Left=16, Top=15, Width=460, Height=65, Text="Windows版の更新・復旧\n評価版専用。ネットワーク通信や自動更新は行いません。\n開発者から取得した更新ファイルだけを指定してください。"};
-            var status = new Label {Left=16, Top=236, Width=460, Height=70, Text="更新前に記録をバックアップしてください。"};
-            var update = new Button {Left=16, Top=88, Width=460, Height=42, Text="更新ファイルを選ぶ"};
-            var recover = new Button {Left=16, Top=137, Width=225, Height=42, Text="中断した更新の復旧"};
-            var rollback = new Button {Left=251, Top=137, Width=225, Height=42, Text="直前の版に戻す"};
-            var launch = new Button {Left=16, Top=186, Width=460, Height=42, Text="アプリを起動"};
+            var title = new Label {Left=16, Top=15, Width=460, Height=65, Text="Windows版の更新・復旧\n評価版専用。最新版を確認する場合だけ通信します。\n署名済み正式版の自動更新とは異なります。"};
+            var status = new Label {Left=16, Top=286, Width=460, Height=70, Text="更新前に記録をバックアップしてください。"};
+            var online = new Button {Left=16, Top=88, Width=460, Height=42, Text="最新版を確認する"};
+            var update = new Button {Left=16, Top=137, Width=460, Height=42, Text="手元の更新ファイルを選ぶ"};
+            var recover = new Button {Left=16, Top=186, Width=225, Height=42, Text="中断した更新の復旧"};
+            var rollback = new Button {Left=251, Top=186, Width=225, Height=42, Text="直前の版に戻す"};
+            var launch = new Button {Left=16, Top=235, Width=460, Height=42, Text="アプリを起動"};
             bool busy=false;
-            Action<bool> setBusy = value => {busy=value; update.Enabled=recover.Enabled=rollback.Enabled=launch.Enabled=!value;};
+            Action<bool> setBusy = value => {busy=value; online.Enabled=update.Enabled=recover.Enabled=rollback.Enabled=launch.Enabled=!value;};
             f.FormClosing += (sender,e) => {if(busy)e.Cancel=true;};
             Action<Func<int>,string> execute = async (action,done) =>
             {
                 setBusy(true); status.Text="処理中です。ウィンドウを閉じないでください。";
                 try {int code=await Task.Run(action);status.Text=code==0?done:"処理できませんでした。現在の版を保全しています。更新が中断した場合は復旧を選んでください。";}
                 catch(Exception){status.Text="更新ファイル・照合値・保存状態を確認してください。";}
+                finally{setBusy(false);}
+            };
+            online.Click += async (sender,e) =>
+            {
+                if(MessageBox.Show(f,"GitHubの公開配布情報を確認します。作業記録は送信しません。","最新版の確認",
+                    MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+                setBusy(true);status.Text="最新版を確認しています。";
+                try
+                {
+                    var candidate=await Task.Run(()=>CheckOnline());
+                    if(Field(candidate,"status")=="no-newer-in-checked-window")
+                    {status.Text="新しい評価版の公開はありません。現在の版をそのまま使えます。";return;}
+                    string version=VersionField(candidate);
+                    if(!ConfirmBackup()){status.Text="更新はキャンセルしました。";return;}
+                    string trusted=AskDigest();
+                    if(trusted==null){status.Text="照合値が未指定のため、更新は適用しません。";return;}
+                    if(!Regex.IsMatch(trusted,@"\A[0-9a-f]{64}\z")){status.Text="照合値を確認してください。";return;}
+                    if(MessageBox.Show(f,"評価版 "+version+" を取得・検証して更新しますか？","更新の確認",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+                    status.Text="取得・検証しています。ウィンドウを閉じないでください。";
+                    int result=await Task.Run(()=>DownloadAndApply(version,trusted));
+                    status.Text=result==0?"更新しました。［アプリを起動］で開けます。":"更新に失敗しました。現在の版を保全しています。";
+                }
+                catch(Exception){status.Text="最新版を確認できませんでした。現在の版をそのまま使えます。";}
                 finally{setBusy(false);}
             };
             update.Click += (sender,e) =>
@@ -163,7 +265,7 @@ internal static class OwnerPreviewLauncher
                 execute(()=>RunWorker(Profile,"rollback --confirm",false),"直前の版に切り替えました。");
             };
             launch.Click += (sender,e) => execute(()=>{int code=RunWorker(Profile,"launch",true);return code==UpdateRequest?0:code;},"アプリを閉じました。必要に応じて更新ファイルを選んでください。");
-            f.Controls.AddRange(new Control[]{title,status,update,recover,rollback,launch});Application.Run(f);
+            f.Controls.AddRange(new Control[]{title,status,online,update,recover,rollback,launch});Application.Run(f);
         }
     }
     [STAThread]
@@ -177,8 +279,9 @@ internal static class OwnerPreviewLauncher
             bool first;
             using(var mutex=new Mutex(true,@"Local\AppFactoryApps."+Id,out first))
             {
-                if(!first){MessageBox.Show("アプリまたは更新画面が開いています。",Caption);return 3;}
+                if(!first){if(args.Length!=2||args[0]!="--apply-bundled")MessageBox.Show("アプリまたは更新画面が開いています。",Caption);return 3;}
                 TrustedProfile();
+                if(args.Length==2&&args[0]=="--apply-bundled")return ApplyBundled(args[1]);
                 bool maintenance=Path.GetFileNameWithoutExtension(Application.ExecutablePath).Equals("Maintenance",StringComparison.OrdinalIgnoreCase);
                 if(args.Length==1 && args[0]=="--maintenance")maintenance=true;
                 else if(args.Length!=0)return 2;
@@ -189,6 +292,6 @@ internal static class OwnerPreviewLauncher
                 return code;
             }
         }
-        catch(Exception){MessageBox.Show("評価版を起動できません。正規のSetupと保存状態を確認してください。",Caption);return 2;}
+        catch(Exception){if(args.Length!=2||args[0]!="--apply-bundled")MessageBox.Show("評価版を起動できません。正規のSetupと保存状態を確認してください。",Caption);return 2;}
     }
 }
