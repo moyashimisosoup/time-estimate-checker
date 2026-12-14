@@ -1,4 +1,4 @@
-"""Hosted-only build of actual 0.6.7 and acceptance from reviewed 0.6.4 source.
+"""Hosted-only build of actual 0.6.8 and acceptance from reviewed 0.6.7 source.
 No production signature or publication. Reuses exact reviewed AF offline kit.
 """
 import json
@@ -16,7 +16,7 @@ from distribution_evaluation import audit,hosted_gate,run,digest,git
 KIT=ROOT/"af-reviewed-source"
 NOTICE=ROOT/"af-license-record"
 OLD=ROOT/"previous-owner-source"
-OLD_PIN="e8a07fe87fcf7e27f4aa7e23ee25119ae9274287"
+OLD_PIN="6ccc4d7273b3b6eb92de5f9aecc7dcbb2955dd3a"
 APP_ID="timeestimatechecker-preview"
 GUID="dd14f6d9-3499-44ca-aa25-3b4169d7d12d"
 
@@ -32,10 +32,10 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     local=Path(os.environ["LOCALAPPDATA"])
     p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
-           installer_guid=GUID,version="0.6.7",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+           installer_guid=GUID,version="0.6.8",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     w.validate_profile(p)
     managed=local/APP_ID/"managed"
-    install=local/"Programs"/APP_ID
+    install=local/"Programs"/"TEC custom evaluation install"
     data=local/"TimeEstimateChecker"/"data"
     assert not managed.parent.exists() and not install.exists() and not data.parent.exists()
     data.mkdir(parents=True)
@@ -62,7 +62,7 @@ def main():
             pf=work/(profile["version"]+".json")
             pf.write_text(json.dumps(profile),encoding="utf-8")
             return pf,dest/"manifest.json",dest/(APP_ID+"-update.zip")
-        pa=dict(p,version="0.6.4")
+        pa=dict(p,version="0.6.7")
         a=package(pa,temp/"tec-compact-old",OLD/"index.html")
         b=package(p,temp/"tec-compact-new",ROOT/"index.html")
         def setup_for(profile,bundle,source,upgrade):
@@ -110,6 +110,15 @@ def main():
                 code="[Code]\n"
                 assert text.count(code)==1
                 text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
+                if version=="0.6.8":
+                    # The registry is the authoritative registered install path.
+                    # No uninstall, no new directory and no forced process kill.
+                    text=text.replace("DisableDirPage=no","DisableDirPage=auto\nUsePreviousAppDir=yes\nUsePreviousTasks=yes")
+                    hook="function PrepareToInstall(var NeedsRestart: Boolean): String;"
+                    assert text.count(hook)==1
+                    text=text.replace(hook,"procedure InitializeWizard;\nvar Existing: String;\nbegin\n  if RegQueryStringValue(HKCU,'Software\\AppFactoryApps\\"+APP_ID+"','InstallDir',Existing) then\n    WizardForm.DirEdit.Text := Existing;\nend;\n"+hook)
+                    # Keep old guard's path/version/shortcut checks intact.
+                    text=text.replace("Choose a fresh dedicated local fixture folder under LocalAppData\\Programs.","既存の登録済みインストール先を使用してください。別のフォルダー、異なるショートカット、旧版への上書きは安全のため拒否します。")
                 iss.write_text(text,encoding="utf-8-sig")
             out=work/("out-"+version)
             out.mkdir()
@@ -117,7 +126,7 @@ def main():
             setup=out/(APP_ID+"-Setup.exe")
             assert setup.is_file()
             return setup,launcher
-        old=setup_for(pa,a,OLD/"distribution/OwnerPreviewLauncher.cs",False)
+        old=setup_for(pa,a,OLD/"distribution/OwnerPreviewLauncher.cs",True)
         new=setup_for(p,b,ROOT/"distribution/OwnerPreviewLauncher.cs",True)
         # Exercise the actual compiled launcher against deterministic stand-in
         # worker process. Never ship the stand-in, and never substitute it for
@@ -137,11 +146,11 @@ def main():
             (fixture_dir/"fixture.log").unlink(missing_ok=True)
             run([fixture_dir/"AFLauncher.exe"],timeout=30)
             assert (fixture_dir/"fixture.log").read_text()==expected,kind
-        def install_setup(item):
+        def install_setup(item,first=False):
             setup,launcher=item
             log=work/("setup-"+uuid.uuid4().hex+".log")
             try:
-                run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/DIR="+str(install),"/TASKS=desktopicon","/LOG="+str(log)],timeout=240)
+                run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/LOG="+str(log)]+(["/DIR="+str(install),"/TASKS=desktopicon"] if first else []),timeout=240)
             except Exception:
                 if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-8000:])
                 raise
@@ -168,40 +177,58 @@ def main():
                 if not registered and (not install.exists() or not any(install.iterdir())):return
                 time.sleep(1)
             raise RuntimeError("Uninstall not complete")
-        install_setup(old)
-        assert state()["active"]=="0.6.4"
+        install_setup(old,first=True)
+        assert state()["active"]=="0.6.7"
+        assert (install/"AFLauncher.exe").exists()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\AppFactoryApps\\"+APP_ID) as key:
+            assert Path(winreg.QueryValueEx(key,"InstallDir")[0])==install
+        # A live previous launcher mutex must block Setup without overwriting.
+        import ctypes
+        kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+        kernel.CreateMutexW.restype=ctypes.c_void_p
+        handle=kernel.CreateMutexW(None,True,"Local\\AppFactoryApps."+APP_ID)
+        assert handle and ctypes.get_last_error()!=183
+        try:
+            import subprocess
+            busy=subprocess.run([str(new[0]),"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese"],timeout=45)
+            assert busy.returncode!=0
+            assert digest(install/"AFLauncher.exe")==digest(old[1])
+        finally:
+            kernel.ReleaseMutex(ctypes.c_void_p(handle))
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+        assert state()["active"]=="0.6.7"
         f1=fixture()
-        run([app("0.6.4"),"--smoke-restart-start",f1],timeout=35)
+        run([app("0.6.7"),"--smoke-restart-start",f1],timeout=35)
         worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
-        assert state()["active"]=="0.6.4" and state()["pending"] is None
+        assert state()["active"]=="0.6.7" and state()["pending"] is None
         install_setup(new)
-        assert state()["active"]=="0.6.7" and state()["previous"]=="0.6.4"
+        assert state()["active"]=="0.6.8" and state()["previous"]=="0.6.7"
         assert (install/"記録フォルダー.lnk").is_file()
         assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
         run([install/"af-preview-feed.exe","--help"],timeout=30)
-        run([app("0.6.7"),"--smoke-restart-finish",f1],timeout=35)
-        run([app("0.6.7"),"--smoke-dual-desktop"],timeout=90)
-        run([app("0.6.7"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        run([app("0.6.8"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.8"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.8"),"--af-update-request-smoke"],expected=44881,timeout=90)
         install_setup(new)
-        assert state()["active"]=="0.6.7"
+        assert state()["active"]=="0.6.8"
         f2=fixture()
-        run([app("0.6.7"),"--smoke-restart-start",f2],timeout=35)
+        run([app("0.6.8"),"--smoke-restart-start",f2],timeout=35)
         worker(install/"app-dist.json","rollback","--confirm")
-        assert state()["active"]=="0.6.4"
-        run([app("0.6.4"),"--smoke-restart-finish",f2],timeout=35)
+        assert state()["active"]=="0.6.7"
+        run([app("0.6.7"),"--smoke-restart-finish",f2],timeout=35)
         assert canary.read_bytes()==b"synthetic-canary"
         uninstall()
-        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.7").is_file()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.8").is_file()
         # Fresh install is a separate disposable hosted case. Only the exact
         # test-created managed namespace is removed, never the app data root.
         assert managed.parent==local/APP_ID and managed.parent.is_dir()
         assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
         shutil.rmtree(managed.parent)
-        install_setup(new)
-        assert state()["active"]=="0.6.7"
+        install_setup(new,first=True)
+        assert state()["active"]=="0.6.8"
         uninstall()
         assert canary.read_bytes()==b"synthetic-canary"
-        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.7.exe")
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.8.exe")
         shutil.copy2(b[1],deliver/"manifest.json")
         shutil.copy2(b[2],deliver/b[2].name)
         shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
@@ -209,7 +236,7 @@ def main():
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
                   "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
-                  "passed":["fresh Setup","0.6.4 rebuilt exact-source Setup to 0.6.7 bundled upgrade","wrong trusted digest refused",
+                  "passed":["fresh Setup","0.6.7 rebuilt exact-source Setup to 0.6.8 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
                             "paused record compatibility both directions","two native WebView2 windows and JSON mirror",
                             "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
                   "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
