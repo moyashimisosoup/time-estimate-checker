@@ -128,9 +128,16 @@ internal class RoundedWindow : Form
         if(!autoHide)show=true;
         if(chrome.Visible!=show)chrome.Visible=show;
     }
+    protected void RevealChromeFromKeyboard()
+    {
+        if(!autoHide)return;
+        keyboardReveal=!keyboardReveal;
+        RefreshChrome(keyboardReveal||Bounds.Contains(Cursor.Position));
+        if(keyboardReveal)controls.Controls.OfType<Button>().FirstOrDefault(b=>b.Visible)?.Focus();
+    }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
     {
-        if(autoHide&&keyData==Keys.F10){keyboardReveal=!keyboardReveal;RefreshChrome(keyboardReveal||Bounds.Contains(Cursor.Position));if(keyboardReveal)controls.Controls.OfType<Button>().FirstOrDefault()?.Focus();return true;}
+        if(autoHide&&keyData==Keys.F10){RevealChromeFromKeyboard();return true;}
         return base.ProcessCmdKey(ref msg,keyData);
     }
     protected void AddContent(Control content)
