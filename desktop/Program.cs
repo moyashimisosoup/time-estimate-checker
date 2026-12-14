@@ -113,7 +113,8 @@ internal sealed class TimerWindow : RoundedWindow
     private readonly string mode;
     private readonly System.Windows.Forms.Timer smokeDeadline = new() { Interval = 20000 };
     private Rectangle normalBounds;
-    private bool mini;
+    private bool mini, micro;
+    private readonly Button compactSize;
     private bool ready;
     private bool updateBusy;
     private readonly DesktopArchive archive;
@@ -159,6 +160,8 @@ internal sealed class TimerWindow : RoundedWindow
         ClientSize = new Size(350, 350);
         MinimumSize = new Size(310, 260);
         AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync(),"analysis");
+        compactSize=AddChrome("","表示サイズを切り替える（Ctrl+M）",()=>_ = CycleCompactAsync(),"size");
+        compactSize.Visible=false;
         AddContent(view);
         archiveTimer.Tick += async (_,_)=>await AutoArchiveAsync();
         FormClosing += CheckCloseAsync;
@@ -175,28 +178,46 @@ internal sealed class TimerWindow : RoundedWindow
 
     private void SetMini(bool value)
     {
-        if (mini == value) return;
-        if (value)
+        if(mini==value)return;
+        if(value)
         {
-            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
-            normalBounds = Bounds;
-            mini = true;
-            TopMost = true;
-            Text = "時間チェッカー";
-            MinimumSize = LogicalSize(305, 245);
-            ClientSize = LogicalSize(320, 260);
+            if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;
+            normalBounds=Bounds;
+            mini=true;micro=false;TopMost=true;
+            compactSize.Visible=true;SetAutoHideChrome(true);
+            MinimumSize=LogicalSize(232,148);
+            ClientSize=LogicalSize(280,184);
         }
         else
         {
-            mini = false;
-            TopMost = false;
-            Text = "時間の見積もりの甘さチェッカー";
-            MinimumSize = LogicalSize(310, 260);
-            Bounds = normalBounds;
+            mini=false;micro=false;TopMost=false;
+            compactSize.Visible=false;SetAutoHideChrome(false);
+            MinimumSize=LogicalSize(310,260);
+            Bounds=normalBounds;
         }
-        var area = Screen.FromRectangle(Bounds).WorkingArea;
-        Location = new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
-            Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        ClampToScreen();
+    }
+    private void ClampToScreen()
+    {
+        var area=Screen.FromRectangle(Bounds).WorkingArea;
+        Location=new Point(Math.Clamp(Left,area.Left,Math.Max(area.Left,area.Right-Width)),
+            Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+    }
+    private async Task CycleCompactAsync()
+    {
+        if(!ready||!mini||view.CoreWebView2==null)return;
+        if(!micro)
+        {
+            micro=true;
+            await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.add('micro')");
+            ClientSize=LogicalSize(232,148);
+            ClampToScreen();
+        }
+        else
+        {
+            await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.remove('micro');if(document.body.classList.contains('mini'))document.getElementById('mini').click()");
+            SetMini(false);
+        }
     }
 
     private async Task<CoreWebView2> ConfigureViewAsync(WebView2 target, CoreWebView2Environment env, string role)
@@ -230,6 +251,8 @@ internal sealed class TimerWindow : RoundedWindow
                 {
                     case "mini:on": if(role=="timer")SetMini(true);break;
                     case "mini:off": if(role=="timer")SetMini(false);break;
+                    case "mini:cycle": if(role=="timer")_ = CycleCompactAsync();break;
+                    case "mini:menu": if(role=="timer")RevealChromeFromKeyboard();break;
                     case "analysis:open": if(role=="timer")_ = OpenAnalysisAsync();break;
                     case "analysis:close": if(role=="analysis")analysis?.Close();break;
                     case "analysis:fallback-close": if(role=="timer")ClientSize=LogicalSize(350,350);break;
@@ -249,6 +272,7 @@ internal sealed class TimerWindow : RoundedWindow
                     const send = () => window.chrome.webview.postMessage(document.body.classList.contains("mini") ? "mini:on" : "mini:off");
                     new MutationObserver(send).observe(document.body, {attributes:true, attributeFilter:["class"]});
                     send();
+                    document.addEventListener("keydown",e=>{if(document.body.classList.contains("mini")&&e.key==="F10"){e.preventDefault();window.chrome.webview.postMessage("mini:menu");}else if(document.body.classList.contains("mini")&&e.ctrlKey&&e.key.toLowerCase()==="m"){e.preventDefault();window.chrome.webview.postMessage("mini:cycle");}});
                 });
                 """);
         return core;
@@ -730,6 +754,13 @@ internal sealed class TimerWindow : RoundedWindow
             if (check != "true") throw new InvalidOperationException("start/storage");
             for (int i = 0; i < 30 && !TopMost; i++) await Task.Delay(100);
             if (!TopMost || !mini) throw new InvalidOperationException("mini pin");
+            RefreshChrome(false);
+            if(ChromeShown)throw new InvalidOperationException("mini menu did not hide");
+            RefreshChrome(true);
+            if(!ChromeShown)throw new InvalidOperationException("mini menu did not reveal");
+            await CycleCompactAsync();
+            if(!micro||ClientSize.Width>LogicalSize(232,148).Width)throw new InvalidOperationException("micro size");
+            if(await core.ExecuteScriptAsync("document.body.classList.contains('micro')")!="true")throw new InvalidOperationException("micro layout");
             var finish = await core.ExecuteScriptAsync("""
                 (() => {
                   document.getElementById("finish").click();
