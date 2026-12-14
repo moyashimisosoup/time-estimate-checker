@@ -129,6 +129,28 @@ body.desktop-analysis main{max-width:970px;padding:8px 14px 16px}
 body.desktop-analysis .dash-head{margin-top:0}
 body.desktop-analysis #closeHistory{display:none}
 body.desktop-analysis #message{overflow-wrap:anywhere}
+/* The expanded duration chooser is the only direct-input surface. */
+.bubble .presets{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.bubble .presets button{padding:8px 2px;font-size:12px}
+.quick-duration{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:8px 0}
+#form .quick-duration input{min-height:42px;font-size:15px;padding:8px 12px;border-radius:14px}
+.quick-duration button{min-height:42px;padding:8px 12px;border-radius:14px}
+body.desktop-timer.mini main{max-width:none;padding:2px 6px}
+body.desktop-timer.mini #running{padding:2px 5px}
+body.desktop-timer.mini #running>.row:first-child,body.desktop-timer.mini #timerLabel,body.desktop-timer.mini #bar{display:none}
+body.desktop-timer.mini #clock{font-size:clamp(30px,17vw,48px);line-height:1.05;margin:5px 0 7px}
+body.desktop-timer.mini #running .actions{margin:3px 0 0;gap:6px}
+body.desktop-timer.mini #running .actions button{min-height:32px;font-size:12px;padding:4px 6px}
+body.desktop-timer.micro #clock{font-size:clamp(28px,15vw,36px);margin:3px 0 4px}
+body.desktop-timer.micro #running .actions button{min-height:30px}
+body.desktop-timer.micro #result{position:relative;padding:4px 4px 40px;min-height:100px}
+body.desktop-timer.micro #result h2{font-size:11px}
+body.desktop-timer.micro #result h2 svg{width:14px;height:14px}
+body.desktop-timer.micro #result .result-task,body.desktop-timer.micro #result .result-chart,body.desktop-timer.micro #result .result-natural{display:none}
+body.desktop-timer.micro #result .result-hero{margin:3px 0;gap:3px}
+body.desktop-timer.micro #result .result-actual{font-size:23px}
+body.desktop-timer.micro #result .result-ratio{font-size:15px}
+body.desktop-timer.micro #result #again{position:absolute;right:4px;bottom:3px;width:auto;min-height:30px;font-size:12px;padding:5px 12px;border-radius:999px;box-shadow:0 3px 8px var(--shade)}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
@@ -136,8 +158,8 @@ body.desktop-analysis #message{overflow-wrap:anywhere}
 <div class="estimate-wrap" id="estimateWrap">
 <button class="estimate-toggle" id="estimateToggle" type="button" aria-expanded="false" aria-controls="estimateBubble"><span><span id="estimateText">どのくらい？（任意）</span><span id="estimateSub" class="estimate-sub" hidden></span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <div class="bubble" id="estimateBubble" hidden>
-<div id="choiceMenu"><p class="bubble-title">所要時間</p><div class="presets"><button type="button" data-min="5">5分</button><button type="button" data-min="15">15分</button><button type="button" data-min="30">30分</button><button type="button" data-min="60">1時間</button></div>
-<button type="button" class="choice" id="customChoice"><span>任意の所要時間</span><span aria-hidden="true">›</span></button>
+<div id="choiceMenu"><p class="bubble-title">所要時間</p><div class="presets"><button type="button" data-min="5">5分</button><button type="button" data-min="10">10分</button><button type="button" data-min="15">15分</button><button type="button" data-min="30">30分</button><button type="button" data-min="60">1時間</button></div>
+<div class="quick-duration"><label class="sr-only" for="quickMinutes">所要時間を直接入力</label><input id="quickMinutes" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="例：7分"><button type="button" id="quickApply">決定</button></div>
 <button type="button" class="choice" id="deadlineChoice"><span>完了予定時刻</span><span aria-hidden="true">›</span></button>
 <button type="button" class="choice" id="clearChoice"><span>見積もりなし</span><span aria-hidden="true">×</span></button></div>
 <div id="customEditor" hidden><label class="editor-label" for="minutes">所要時間（分）</label><input id="minutes" type="number" min="1" max="10080" step="1" inputmode="numeric" placeholder="例：45"><div class="editor-actions"><button type="button" data-back>戻る</button><button type="button" class="primary" id="applyDuration">決定</button></div></div>
@@ -370,15 +392,23 @@ function formatDuration(n){return n%60===0?n/60+"時間":n>=60?Math.floor(n/60)+
 function selectionSummary(){const s=selection,toggle=$("estimateToggle"),sub=$("estimateSub");toggle.classList.toggle("chosen",!!s);$("estimateText").textContent=!s?"どのくらい？（任意）":s.kind==="duration"?formatDuration(s.value):time(s.value)+" まで";sub.hidden=!s;sub.textContent=!s?"":s.kind==="duration"?"所要時間":"完了予定時刻";document.querySelectorAll("[data-min]").forEach(b=>b.setAttribute("aria-pressed",String(s?.kind==="duration"&&Number(b.dataset.min)===s.value)));}
 function estimateError(message=""){$("estimateError").textContent=message;$("estimateError").hidden=!message;}
 function showEditor(which){$("choiceMenu").hidden=which!=="menu";$("customEditor").hidden=which!=="duration";$("deadlineEditor").hidden=which!=="deadline";estimateError();}
-function openBubble(){showEditor("menu");$("estimateBubble").hidden=false;$("estimateToggle").setAttribute("aria-expanded","true");}
+function openBubble(){showEditor("menu");$("quickMinutes").value=selection?.kind==="duration"?String(selection.value):"";$("estimateBubble").hidden=false;$("estimateToggle").setAttribute("aria-expanded","true");if(isolatedDesktop)$("quickMinutes").focus({preventScroll:true});}
 function closeBubble(focus=false){$("estimateBubble").hidden=true;$("estimateToggle").setAttribute("aria-expanded","false");estimateError();if(focus)$("estimateToggle").focus();}
 function choose(s){selection=s;selectionSummary();closeBubble(true);warn("");}
 $("estimateToggle").onclick=()=>$("estimateBubble").hidden?openBubble():closeBubble();
 document.querySelectorAll("[data-min]").forEach(b=>b.addEventListener("click",()=>choose({kind:"duration",value:Number(b.dataset.min)})));
-$("customChoice").onclick=()=>{showEditor("duration");$("minutes").value=selection?.kind==="duration"?String(selection.value):"";$("minutes").focus();};
+
 $("deadlineChoice").onclick=()=>{showEditor("deadline");$("deadline").value=selection?.kind==="deadline"?localInput(selection.value):localInput(Date.now()+30*60000);$("deadline").focus();};
 $("clearChoice").onclick=()=>choose(null);
-document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>{showEditor("menu");$("customChoice").focus();}));
+function parseQuickMinutes(text){
+ const match=String(text).normalize("NFKC").trim().match(/^([0-9]{1,5})\s*(?:分)?$/u);
+ if(!match)return null;
+ const n=Number(match[1]);return Number.isInteger(n)&&n>=1&&n<=10080?n:null;
+}
+$("quickApply").onclick=()=>{const n=parseQuickMinutes($("quickMinutes").value);if(n===null){estimateError("1〜10080分を入力してください（例：7分）。");return;}choose({kind:"duration",value:n});};
+$("quickMinutes").addEventListener("input",()=>estimateError());
+$("quickMinutes").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();$("quickApply").click();}});
+document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>{showEditor("menu");$("quickMinutes").focus();}));
 $("applyDuration").onclick=()=>{const n=Number($("minutes").value);if(!Number.isInteger(n)||n<1||n>10080){estimateError("1〜10080分を入力してください。");return;}choose({kind:"duration",value:n});};
 $("applyDeadline").onclick=()=>{const t=new Date($("deadline").value).getTime(),delta=t-Date.now();if(!Number.isFinite(delta)||delta<=0||delta>10080*60000){estimateError("今から7日以内の未来の日時を選んでください。");return;}choose({kind:"deadline",value:t});};
 for(const [id,apply] of [["minutes","applyDuration"],["deadline","applyDeadline"]])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$(apply).click();}});
@@ -387,10 +417,10 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("estimateBubble"
 function begin(){if(state.active)return;const now=Date.now();let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
 const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());if(save({...state,active})){last=null;render();}}
 $("form").addEventListener("submit",e=>{e.preventDefault();withWriter(begin);});
-function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;document.body.classList.remove("mini");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}render();}}catch(e){warn(e.message);}}
+function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer"&&document.body.classList.contains("micro"))){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
 $("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
-$("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
-$("again").onclick=()=>{last=null;$("title").value="";selection=null;selectionSummary();closeBubble();render();$("title").focus();};
+$("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
+$("again").onclick=()=>{document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();render();$("title").focus();};
 function setHistory(open){closeBubble();closePeriod();$("historyPanel").hidden=!open;document.body.classList.toggle("history-open",open);$("historyToggle").setAttribute("aria-expanded",String(open));$("historyToggle").textContent=open?"タイマー":"履歴・分析";$("activeNotice").hidden=!state.active;if(open){renderHistory();$("analysisHeading").focus({preventScroll:true});}else $("historyToggle").focus({preventScroll:true});window.scrollTo(0,0);}
 $("historyToggle").onclick=()=>setHistory($("historyPanel").hidden);$("closeHistory").onclick=()=>setHistory(false);
 document.querySelectorAll("[data-analysis-jump]").forEach(b=>b.onclick=()=>{const target=$(b.dataset.analysisJump);if(!target)return;const heading=target.querySelector("h3");heading.focus({preventScroll:true});(b.dataset.analysisJump==="overview"?$("analysisNav"):target).scrollIntoView({block:"start",behavior:"auto"});});
