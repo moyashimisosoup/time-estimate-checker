@@ -108,6 +108,24 @@ body{background:radial-gradient(ellipse at 8% 0%,var(--slate) 0%,transparent 52%
 @media(min-width:640px){#historyPanel .log-times.has-pause{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .result-status .result-natural{max-width:180px;text-align:right;color:var(--ink);font-size:11px}
 @media(max-width:360px){#historyPanel .analysis-nav{gap:4px;padding:4px}#historyPanel .analysis-nav button{font-size:11px}}
+/* Windows-only native frameless shells. Browser layouts are unaffected. */
+body.desktop-shell main{padding:8px 10px 12px;max-width:none}
+body.desktop-shell header,body.desktop-shell footer{display:none}
+body.desktop-timer .panel{padding:14px;margin:0;border-radius:18px}
+body.desktop-timer #setup .group{margin:10px 0}
+body.desktop-timer #setup input{min-height:42px}
+body.desktop-timer .timer{font-size:clamp(38px,12vw,58px);margin:7px 0}
+body.desktop-timer .actions{margin-top:12px}
+body.desktop-timer .bar{margin:12px 0 7px}
+body.desktop-timer #mini{font-size:11px}
+body.desktop-timer #message{overflow-wrap:anywhere;font-size:12px}
+body.desktop-timer.mini main{padding:4px 6px}
+body.desktop-timer.mini .panel{padding:8px 10px}
+body.desktop-timer.mini .actions{margin-top:8px}
+body.desktop-analysis main{max-width:970px;padding:8px 14px 16px}
+body.desktop-analysis .dash-head{margin-top:0}
+body.desktop-analysis #closeHistory{display:none}
+body.desktop-analysis #message{overflow-wrap:anywhere}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
@@ -285,7 +303,11 @@ try{raw=localStorage.getItem(key);if(raw){const parsed=JSON.parse(raw);if(parsed
 // local-only operation, never a claim of atomic multi-tab sync.
 const writerLockName="time-estimate-checker.v1.writer";
 const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!!window.chrome?.webview;
-const coordinatedWriter=!isolatedDesktop&&typeof navigator.locks?.request==="function";
+// Desktop dual-window host uses the existing origin lock. The earlier single-view
+// host and all ordinary browser behavior keep their original path.
+const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
+const desktopRole=desktopDual?window.tecDesktopRole:null;
+const coordinatedWriter=(!isolatedDesktop||desktopDual)&&typeof navigator.locks?.request==="function";
 let writerBusy=false,writerHeld=false,writerPending=Promise.resolve();
 function writerIdle(){return writerPending;}
 function withWriter(action){
@@ -296,12 +318,46 @@ function withWriter(action){
  try{
   writerPending=navigator.locks.request(writerLockName,{mode:"exclusive",ifAvailable:true},lock=>{
    if(!lock){warn("別の画面で保存処理中です。もう一度操作してください。");return;}
+   if(desktopDual&&(blocked||localStorage.getItem(key)!==raw)){desktopRefresh(false);warn("記録が更新されました。内容を確認してもう一度操作してください。");return;}
    perform();
   }).catch(()=>warn("保存処理を開始できませんでした。もう一度操作してください。")).finally(()=>{writerBusy=false;});
  }catch{writerBusy=false;warn("保存処理を開始できませんでした。もう一度操作してください。");}
 }
 function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
-window.addEventListener("storage",e=>{if(e.key!==key&&e.key!==null)return;try{if(localStorage.getItem(key)===raw)return;}catch{}blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");});
+function desktopHasDraft(){
+ return !$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
+}
+function desktopRefresh(discard=false){
+ if(!desktopDual)return false;
+ if(writerHeld||(!discard&&desktopHasDraft())){
+  blocked=true;warn("別のウィンドウで記録が更新されました。編集中の内容を再確認してください。");
+  if($("desktopReload"))$("desktopReload").hidden=false;return false;
+ }
+ try{
+  const value=localStorage.getItem(key),next=value===null?C.empty():JSON.parse(value);
+  if(next.schema_version!==1||!Array.isArray(next.records)||!("active" in next))throw Error("invalid");
+  if(discard){
+   $("retroPanel").hidden=true;$("retroToggle").setAttribute("aria-expanded","false");
+   $("restorePanel").hidden=true;$("restoreToggle").setAttribute("aria-expanded","false");
+   pendingImport=null;$("restoreFile").value="";$("restoreApply").disabled=true;
+  }
+  raw=value;state=next;blocked=false;
+  if(last)last=state.records.find(r=>r.id===last.id)||null;
+  if(state.active)last=null;
+  $("activeNotice").hidden=!state.active;
+  if($("desktopReload"))$("desktopReload").hidden=true;
+  warn("");render();return true;
+ }catch{blocked=true;warn("記録の読込みができません。保存領域を確認してください。");return false;}
+}
+window.addEventListener("storage",e=>{
+ if(e.key!==key&&e.key!==null){
+  if(desktopDual&&e.key?.startsWith("time-estimate-checker.prediction-trial.v1.")&&!desktopHasDraft())renderHistory();
+  return;
+ }
+ try{if(localStorage.getItem(key)===raw)return;}catch{}
+ if(desktopDual){desktopRefresh(false);return;}
+ blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");
+});
 const pad=n=>String(n).padStart(2,"0");
 function localInput(ms){const d=new Date(ms);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());}
 const fmt=ms=>{let s=Math.floor(Math.abs(ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+":"+pad(m):pad(m))+":"+pad(s%60);};
@@ -574,5 +630,32 @@ function prepareUpdateBackup(){
 }
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $("csv").onclick=()=>download("time-estimates.csv","\ufeff"+C.csv(state.records),"text/csv;charset=utf-8");$("json").onclick=()=>{const data=readTrials();if(data.error||data.damaged){warn("予測記録に読取不可または競合があります。計測記録のみを出力しました。元の保存内容は変更していません。");const {predictionTrials,...timer}=state;download("time-estimates-timer-only.json",JSON.stringify(timer,null,2),"application/json");return;}download("time-estimates.json",JSON.stringify({...state,predictionTrials:data.trials},null,2),"application/json");};
+// Native host reads a validated, local-only snapshot. No new authority or
+// write API is exposed to Web pages. The active timer is retained verbatim.
+function desktopArchiveSnapshot(){
+ try{
+  if(!isolatedDesktop||blocked||writerBusy||localStorage.getItem(key)!==raw)return {ok:false};
+  if(raw===null)return {ok:true,empty:true};
+  const data=readTrials();if(data.error||data.damaged)return {ok:false};
+  const snapshot={...state,predictionTrials:data.trials};
+  C.archivePlan({...snapshot,active:null},C.empty(),[]);
+  const text=JSON.stringify(snapshot,null,2);
+  if(new TextEncoder().encode(text).length>10*1024*1024)return {ok:false};
+  return {ok:true,text};
+ }catch{return {ok:false};}
+}
 selectionSummary();render();setInterval(tick,250);
+if(desktopDual){
+ document.body.classList.add("desktop-shell",desktopRole==="analysis"?"desktop-analysis":"desktop-timer");
+ const reload=node("button","記録を再読み込み","subtle");reload.id="desktopReload";reload.type="button";reload.hidden=true;
+ reload.onclick=()=>{if(confirm("編集中の内容を破棄して記録を再読み込みしますか？"))desktopRefresh(true);};
+ $("message").after(reload);
+ if(desktopRole==="analysis"){
+  setHistory(true);
+  $("closeHistory").textContent="閉じる";
+  $("closeHistory").onclick=()=>window.chrome.webview.postMessage("analysis:close");
+ }else{
+  $("historyToggle").onclick=()=>window.chrome.webview.postMessage("analysis:open");
+ }
+}
 </script></body></html>
