@@ -136,6 +136,13 @@ body.desktop-analysis #message{overflow-wrap:anywhere}
 #form .quick-duration input{min-height:42px;font-size:15px;padding:8px 12px;border-radius:14px}
 .quick-duration button{min-height:42px;padding:8px 12px;border-radius:14px}
 body.desktop-timer.mini main{max-width:none;padding:2px 6px}
+/* Reserve a stable bottom edge: hover chrome must not move the controls
+   underneath the pointer. Empty status messages consume no compact space. */
+body.desktop-timer.mini main:has(#running:not([hidden])){min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end}
+body.desktop-timer.mini #message:empty{display:none}
+body.desktop-timer.mini #message:not(:empty){margin:3px 0;font-size:11px}
+body.desktop-timer.micro #result .result-actual{min-width:0;overflow-wrap:anywhere}
+
 body.desktop-timer.mini #running{padding:2px 5px}
 body.desktop-timer.mini #running>.row:first-child,body.desktop-timer.mini #timerLabel,body.desktop-timer.mini #bar{display:none}
 body.desktop-timer.mini #clock{font-size:clamp(30px,17vw,48px);line-height:1.05;margin:5px 0 7px}
