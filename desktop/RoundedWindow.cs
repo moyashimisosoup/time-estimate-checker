@@ -8,7 +8,7 @@ namespace TimeEstimateChecker;
 internal class RoundedWindow : Form
 {
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 32 };
-    private readonly FlowLayoutPanel controls = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly FlowLayoutPanel controls = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = System.Windows.Forms.Padding.Empty, Padding = System.Windows.Forms.Padding.Empty };
     private readonly Label title = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(7,0,0,0), AutoEllipsis = true };
     private const int WM_NCLBUTTONDOWN = 0xA1, HTCAPTION = 2;
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -56,7 +56,7 @@ internal class RoundedWindow : Form
         Controls.Add(content);
         // Fill content below, never over, the native drag/control strip.
         Controls.SetChildIndex(content,0);
-        chrome.BringToFront();
+        chrome.SendToBack();
     }
 
     private void Drag(object? sender,MouseEventArgs e)
