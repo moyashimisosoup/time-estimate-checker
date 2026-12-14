@@ -143,14 +143,23 @@ body.desktop-timer.mini #running .actions{margin:3px 0 0;gap:6px}
 body.desktop-timer.mini #running .actions button{min-height:32px;font-size:12px;padding:4px 6px}
 body.desktop-timer.micro #clock{font-size:clamp(28px,15vw,36px);margin:3px 0 4px}
 body.desktop-timer.micro #running .actions button{min-height:30px}
-body.desktop-timer.micro #result{position:relative;padding:4px 4px 40px;min-height:100px}
+body.desktop-timer.micro #result{position:static;padding:0 4px 38px;min-height:0}
+body.desktop-timer.micro #result .result-breakdown,body.desktop-timer.micro #result .result-note{display:none}
+body.desktop-timer.micro #result .result-actual small{display:block;font-size:10px;margin:0}
+body.desktop-timer.micro #result .result-status small{font-size:9px}
+body.desktop-timer.micro #result .result-status{gap:0}
+body.desktop-timer.micro #result .result-hero{flex-wrap:nowrap;align-items:center}
+body.desktop-timer.micro #result #summary{min-width:0}
+body.desktop-timer.micro #result #again{position:fixed;z-index:3;right:8px;bottom:5px}
+body.desktop-timer.micro #message:not(:empty){position:relative;z-index:4;background:var(--card);padding:3px}
+body.desktop-timer.micro #result h2{margin:0}
 body.desktop-timer.micro #result h2{font-size:11px}
 body.desktop-timer.micro #result h2 svg{width:14px;height:14px}
 body.desktop-timer.micro #result .result-task,body.desktop-timer.micro #result .result-chart,body.desktop-timer.micro #result .result-natural{display:none}
 body.desktop-timer.micro #result .result-hero{margin:3px 0;gap:3px}
 body.desktop-timer.micro #result .result-actual{font-size:23px}
 body.desktop-timer.micro #result .result-ratio{font-size:15px}
-body.desktop-timer.micro #result #again{position:absolute;right:4px;bottom:3px;width:auto;min-height:30px;font-size:12px;padding:5px 12px;border-radius:999px;box-shadow:0 3px 8px var(--shade)}
+body.desktop-timer.micro #result #again{width:auto;min-height:30px;font-size:12px;padding:5px 12px;border-radius:999px;box-shadow:0 3px 8px var(--shade)}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
@@ -369,6 +378,7 @@ function desktopRefresh(discard=false){
   raw=value;state=next;blocked=false;
   if(last)last=state.records.find(r=>r.id===last.id)||null;
   if(state.active)last=null;
+  if(!state.active&&!last&&desktopRole==="timer"){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}
   $("activeNotice").hidden=!state.active;
   if($("desktopReload"))$("desktopReload").hidden=true;
   warn("");render();return true;
