@@ -1,0 +1,68 @@
+name: Windows owner installer and offline updater evaluation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['distribution/**','desktop/**','index.html','global.json','tests/distribution_evaluation.py','.github/workflows/windows-owner-preview.yml']
+permissions:
+  contents: read
+jobs:
+  owner-preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'evaluation/windows-owner-install'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: a3c305f207b3dd64a675352b46f4275344d65b3a
+          path: af-reviewed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 3f03293681cd914422b4d05681436696d79bd8bf
+          path: af-license-record
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact kit and license scope
+        run: python tests/distribution_evaluation.py audit
+      - name: Build initial app and synthetic future version
+        shell: pwsh
+        run: |
+          if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.4 -o "$env:RUNNER_TEMP\tec-owner-app"
+          if ($LASTEXITCODE -ne 0) { throw "Initial build failed" }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.5 -o "$env:RUNNER_TEMP\tec-owner-fixture-next"
+          if ($LASTEXITCODE -ne 0) { throw "Fixture build failed" }
+      - name: Build reviewed offline worker
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: pyinstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw "Worker dependency install failed" }
+          $out=Join-Path $env:RUNNER_TEMP 'tec-owner-worker'
+          python -m PyInstaller --noconfirm --clean --onefile --console --name af-update-worker --distpath "$out/dist" --workpath "$out/build" --specpath "$out" af-reviewed-source/scripts/windows_update_worker.py
+          if ($LASTEXITCODE -ne 0) { throw "Worker build failed" }
+          "TEC_FROZEN_WORKER=$out/dist/af-update-worker.exe" >> $env:GITHUB_ENV
+      - name: Build exact Setup and exercise offline lifecycle
+        run: python distribution/build_owner_preview.py
+      - name: Retain personal evaluation Setup only after success
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-estimate-checker-owner-preview-setup-unsigned
+          path: ${{ runner.temp }}/tec-owner-delivery/
+          if-no-files-found: error
+          retention-days: 7
