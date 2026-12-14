@@ -162,7 +162,7 @@ internal static class OwnerPreviewLauncher
                 if(!ConfirmBackup() || MessageBox.Show("互換性の確認済みの直前の評価版に戻しますか？",Caption,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
                 execute(()=>RunWorker(Profile,"rollback --confirm",false),"直前の版に切り替えました。");
             };
-            launch.Click += (sender,e) => execute(()=>RunWorker(Profile,"launch",true),"アプリを閉じました。");
+            launch.Click += (sender,e) => execute(()=>{int code=RunWorker(Profile,"launch",true);return code==UpdateRequest?0:code;},"アプリを閉じました。必要に応じて更新ファイルを選んでください。");
             f.Controls.AddRange(new Control[]{title,status,update,recover,rollback,launch});Application.Run(f);
         }
     }
