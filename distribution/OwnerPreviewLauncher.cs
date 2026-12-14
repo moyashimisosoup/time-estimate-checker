@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.6.10.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.11.0")]
 internal static class OwnerPreviewLauncher
 {
     const string Id = "timeestimatechecker-preview";
