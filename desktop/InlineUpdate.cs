@@ -78,7 +78,7 @@ internal sealed class InlineUpdate
     }
     internal async Task<string?> CheckAsync(CancellationToken ct)
     {
-        approvedVersion=null;approvedDigest=null;
+        ClearPackage();approvedVersion=null;approvedDigest=null;
         using var result=await RunAsync(["check","--current-version",CurrentVersion,"--confirm-network"],ct);
         var p=result.RootElement;
         if(p.GetProperty("status").GetString()=="no-newer-in-checked-window")return null;
@@ -123,6 +123,7 @@ internal sealed class InlineUpdate
             using var result=await RunAsync(["download","--version",version,"--trusted-manifest-sha256",digest,"--output",Package,"--confirm-network"],ct);
             if(result.RootElement.GetProperty("status").GetString()!="downloaded-and-checked")throw new IOException("取得に失敗しました。");
             await Task.Run(()=>VerifyPrepared(digest),ct);
+            ct.ThrowIfCancellationRequested();
         }
         catch{ClearPackage();throw;}
     }
@@ -141,6 +142,7 @@ internal sealed class InlineUpdate
                 CopyBounded(archive,Path.Combine(Package,Id+"-update.zip"),512L*1024*1024,ct);
                 VerifyPrepared(digest);
             },ct);
+            ct.ThrowIfCancellationRequested();
         }
         catch{ClearPackage();throw;}
     }
