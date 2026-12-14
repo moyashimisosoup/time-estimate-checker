@@ -119,6 +119,24 @@ def main():
             return setup,launcher
         old=setup_for(pa,a,OLD/"distribution/OwnerPreviewLauncher.cs",False)
         new=setup_for(p,b,ROOT/"distribution/OwnerPreviewLauncher.cs",True)
+        # Exercise the actual compiled launcher against deterministic stand-in
+        # worker process. Never ship the stand-in, and never substitute it for
+        # the separate real AF Setup/upgrade tests below.
+        fixture_dir=work/"launcher-lifetime-fixture"
+        fixture_dir.mkdir()
+        shutil.copy2(new[1],fixture_dir/"AFLauncher.exe")
+        shutil.copy2(b[0],fixture_dir/"app-dist.json")
+        run([csc,"/nologo","/target:exe","/reference:System.Web.Extensions.dll","/out:"+str(fixture_dir/"af-update-worker.exe"),ROOT/"tests/inline_launcher_fixture.cs"])
+        for kind,expected in [
+            ("normal","launch:\n"),
+            ("missing","launch:\nlaunch:not-applied\n"),
+            ("success","launch:\napply\nlaunch:updated\n"),
+            ("failure","launch:\napply\nlaunch:not-applied\n"),
+            ("wrong-digest","launch:\nlaunch:not-applied\n")]:
+            (fixture_dir/"fixture-mode.txt").write_text(kind,encoding="ascii")
+            (fixture_dir/"fixture.log").unlink(missing_ok=True)
+            run([fixture_dir/"AFLauncher.exe"],timeout=30)
+            assert (fixture_dir/"fixture.log").read_text()==expected,kind
         def install_setup(item):
             setup,launcher=item
             log=work/("setup-"+uuid.uuid4().hex+".log")
@@ -193,7 +211,7 @@ def main():
                   "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
                   "passed":["fresh Setup","0.6.4 rebuilt exact-source Setup to 0.6.7 bundled upgrade","wrong trusted digest refused",
                             "paused record compatibility both directions","two native WebView2 windows and JSON mirror",
-                            "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help"],
+                            "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
                   "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
         print(json.dumps(evidence,indent=2))
