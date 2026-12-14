@@ -49,13 +49,40 @@ def main():
     with tempfile.TemporaryDirectory(dir=temp,prefix="tec-compact-") as folder:
         work=Path(folder)
         notice=NOTICE/"LICENSES/AF-WINDOWS-MIT.txt"
+        # Public online updates need only the application ZIP, not the Python
+        # worker, launcher or Inno Setup. Include exact NuGet license notices
+        # in the application payload; keep broader Setup review separate.
+        review=temp/"tec-release-notice-review"
+        inventory=json.loads((review/"inventory.json").read_text(encoding="utf-8"))
+        app_notice_names=set()
+        new_root=temp/"tec-compact-new"
+        required={"microsoft.netcore.app.runtime.win-x64","microsoft.windowsdesktop.app.runtime.win-x64","microsoft.web.webview2"}
+        seen=set()
+        for item in inventory["files"]:
+            name=item["name"]
+            parts=name.split("/")
+            if parts[0]!="nuget":continue
+            assert len(parts)>=4 and parts[1] in required
+            seen.add(parts[1])
+            source=review/name
+            assert digest(source)==item["sha256"] and source.stat().st_size==item["size"]
+            dest="third-party-notices/"+name
+            (new_root/dest).parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(source,new_root/dest)
+            app_notice_names.add(dest)
+        assert seen==required
+        assert any(n.endswith("/THIRD-PARTY-NOTICES.TXT") for n in app_notice_names)
+        assert any("/microsoft.web.webview2/" in n and n.endswith("/NOTICE.txt") for n in app_notice_names)
+        af="third-party-notices/AF-WINDOWS-MIT.txt"
+        shutil.copy2(notice,new_root/af)
+        app_notice_names.add(af)
         def package(profile,src,html):
             names=sorted(x.relative_to(src).as_posix() for x in src.rglob("*") if x.is_file())
             assert (src/profile["exe"]).is_file()
             assert digest(src/"assets/index.html")==digest(html)
             sdk_docs={"Microsoft.Web.WebView2.Core.xml","Microsoft.Web.WebView2.WinForms.xml","Microsoft.Web.WebView2.Wpf.xml"}
             allowed={".exe",".dll",".json",".pdb",".html"}
-            assert all(Path(n).suffix.lower() in allowed or n in sdk_docs for n in names),names
+            assert all(Path(n).suffix.lower() in allowed or n in sdk_docs or (src==new_root and n in app_notice_names) for n in names),names
             assert not any(Path(n).name.lower() in {"settings.json","secrets.json","token.json","credentials.json"} for n in names)
             dest=work/("package-"+profile["version"])
             pack.build(profile,src,names,dest)
@@ -65,6 +92,12 @@ def main():
         pa=dict(p,version="0.6.10")
         a=package(pa,temp/"tec-compact-old",OLD/"index.html")
         b=package(p,temp/"tec-compact-new",ROOT/"index.html")
+        import zipfile
+        with zipfile.ZipFile(b[2]) as z:
+            import hashlib
+            for name in app_notice_names:
+                assert hashlib.sha256(z.read(name)).hexdigest()==digest(new_root/name)
+            assert not any(Path(n).name in {"af-update-worker.exe","af-preview-feed.exe","AFLauncher.exe","Maintenance.exe"} for n in z.namelist())
         def setup_for(profile,bundle,source,upgrade):
             version=profile["version"]
             payload=work/("payload-"+version)
@@ -235,7 +268,7 @@ def main():
         shutil.copy2(ROOT/"distribution/OWNER_PREVIEW_README.txt",deliver/"README.txt")
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
-                  "setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
+                  "app_only_notice_files":sorted(app_notice_names),"setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
                   "passed":["fresh Setup","0.6.10 rebuilt exact-source Setup to 0.6.11 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
                             "paused record compatibility both directions","two actual WebView2 windows, micro alpha/hide/restore and pause/resume icons, floating result, RSA approval rejection, JSON mirror",
                             "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
