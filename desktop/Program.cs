@@ -126,8 +126,13 @@ internal sealed class TimerWindow : Form
         {
             var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "AppFactoryEvaluation", "timeestimatechecker", "managed", "versions");
-            var relative = Path.GetRelativePath(versions, AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
-            return System.Text.RegularExpressions.Regex.IsMatch(relative, @"\A[0-9]+\.[0-9]+\.[0-9]+\z");
+            var current = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            var relative = Path.GetRelativePath(versions, current);
+            if (System.Text.RegularExpressions.Regex.IsMatch(relative, @"\A[0-9]+\.[0-9]+\.[0-9]+\z")) return true;
+            var preview = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "timeestimatechecker-preview", "managed", "versions");
+            return Environment.GetEnvironmentVariable("TEC_OWNER_PREVIEW_LAUNCH") == "1" &&
+                System.Text.RegularExpressions.Regex.IsMatch(Path.GetRelativePath(preview, current), @"\A[0-9]+\.[0-9]+\.[0-9]+\z");
         }
         catch { return false; }
     }
