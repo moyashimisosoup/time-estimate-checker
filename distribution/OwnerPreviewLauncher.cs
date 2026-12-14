@@ -78,9 +78,10 @@ internal static class OwnerPreviewLauncher
         info.EnvironmentVariables.Remove("TEC_OWNER_PREVIEW_LAUNCH");
         info.EnvironmentVariables.Remove("TEC_INLINE_UPDATE_SESSION");
         info.EnvironmentVariables.Remove("TEC_INLINE_UPDATE_RESULT");
+        info.EnvironmentVariables.Remove("TEC_INLINE_UPDATE_INSTALL");
         if (launch) {
             info.EnvironmentVariables["TEC_OWNER_PREVIEW_LAUNCH"] = "1";
-            if(session!=null)info.EnvironmentVariables["TEC_INLINE_UPDATE_SESSION"]=session;
+            if(session!=null){info.EnvironmentVariables["TEC_INLINE_UPDATE_SESSION"]=session;info.EnvironmentVariables["TEC_INLINE_UPDATE_INSTALL"]=Dir;}
             if(notice!=null)info.EnvironmentVariables["TEC_INLINE_UPDATE_RESULT"]=notice;
         }
         using (var process = Process.Start(info))
