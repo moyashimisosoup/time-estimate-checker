@@ -227,7 +227,9 @@ internal sealed class TimerWindow : RoundedWindow
                     case "mini:off": if(role=="timer")SetMini(false);break;
                     case "analysis:open": if(role=="timer")_ = OpenAnalysisAsync();break;
                     case "analysis:close": if(role=="analysis")analysis?.Close();break;
+                    case "analysis:fallback-close": if(role=="timer")ClientSize=LogicalSize(350,350);break;
                     case "records:reload": _ = ReloadViewAsync(core);break;
+                    case "records:changed": if(!smoke&&!closeCheck&&!updateBusy)_ = AutoArchiveAsync();break;
                     case "update:request": if(!smoke&&IsManagedEvaluationPayload())_ = RequestUpdateAsync(core);break;
                 }
             }
@@ -296,7 +298,13 @@ internal sealed class TimerWindow : RoundedWindow
         try
         {
             if(await view.CoreWebView2.ExecuteScriptAsync("coordinatedWriter")!="true")
-                throw new InvalidOperationException("WebView2を更新してください。2画面間の安全な記録保存に対応していません。");
+            {
+                if(smoke)throw new InvalidOperationException("Web Locks unavailable");
+                MessageBox.Show(this,"WebView2の更新が必要です。今回は1画面で分析を開きます。","履歴・分析");
+                ClientSize=LogicalSize(820,680);
+                await view.CoreWebView2.ExecuteScriptAsync("setHistory(true);document.getElementById('closeHistory').style.display='block';document.getElementById('closeHistory').onclick=()=>{setHistory(false);window.chrome.webview.postMessage('analysis:fallback-close')};");
+                return;
+            }
             var window=new AnalysisWindow(
                 ()=>OpenRecordsFolder(),
                 !smoke&&IsManagedEvaluationPayload()? ()=>_ = RequestUpdateAsync(view.CoreWebView2) : null);
@@ -350,7 +358,7 @@ internal sealed class TimerWindow : RoundedWindow
         {
             using var doc=JsonDocument.Parse(await view.CoreWebView2.ExecuteScriptAsync("desktopArchiveSnapshot()"));
             var value=doc.RootElement;
-            if(!value.GetProperty("ok").GetBoolean())return false;
+            if(!value.GetProperty("ok").GetBoolean()){if(final&&!smoke)await ArchiveStatusAsync("記録を確認できず、自動保存を保留しています。");return false;}
             if(value.TryGetProperty("empty",out var empty)&&empty.GetBoolean())
             {
                 if(archive.HasExisting)throw new IOException("元の記録領域が空のため、既存のJSONは上書きしません。");
