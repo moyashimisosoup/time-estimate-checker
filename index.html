@@ -109,7 +109,10 @@ body{background:radial-gradient(ellipse at 8% 0%,var(--slate) 0%,transparent 52%
 .result-status .result-natural{max-width:180px;text-align:right;color:var(--ink);font-size:11px}
 @media(max-width:360px){#historyPanel .analysis-nav{gap:4px;padding:4px}#historyPanel .analysis-nav button{font-size:11px}}
 /* Windows-only native frameless shells. Browser layouts are unaffected. */
-body.desktop-shell main{padding:8px 10px 12px;max-width:none}
+body.desktop-shell{background:var(--card);min-height:100vh}
+body.desktop-shell main{padding:4px 10px 12px;max-width:none}
+body.desktop-timer #setup,body.desktop-timer #running,body.desktop-timer #result,body.desktop-analysis #historyPanel{background:transparent;border:0;box-shadow:none;backdrop-filter:none}
+body.desktop-shell:not(.mini) #setup{padding-top:8px}
 body.desktop-shell header,body.desktop-shell footer{display:none}
 body.desktop-timer .panel{padding:14px;margin:0;border-radius:18px}
 body.desktop-timer #setup .group{margin:10px 0}
