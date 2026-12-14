@@ -5,6 +5,7 @@ internal sealed class InlineUpdatePanel : UserControl
 {
     private readonly InlineUpdate? controller;
     private readonly Func<Task> apply;
+    private readonly Action back;
     private readonly Label status=new(){AutoSize=true,MaximumSize=new Size(600,0)};
     private readonly Label detail=new(){AutoSize=true,MaximumSize=new Size(600,0)};
     private readonly TextBox digest=new(){Width=440,MaxLength=64,PlaceholderText="開発者から受け取った照合値"};
@@ -18,7 +19,7 @@ internal sealed class InlineUpdatePanel : UserControl
     private static Button ButtonFor(string text)=>new(){Text=text,AutoSize=true,MinimumSize=new Size(120,36),FlatStyle=FlatStyle.Flat,Margin=new Padding(0,4,8,4),Padding=new Padding(8,3,8,3)};
     internal InlineUpdatePanel(InlineUpdate? controller,Func<Task> apply,Action back,string? result)
     {
-        this.controller=controller;this.apply=apply;
+        this.controller=controller;this.apply=apply;this.back=back;
         BackColor=Color.FromArgb(246,247,248);ForeColor=Color.FromArgb(47,74,99);
         Font=new Font("Yu Gothic UI",10);
         var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(22)};
@@ -28,7 +29,7 @@ internal sealed class InlineUpdatePanel : UserControl
         var help=new Label{Text="計測と分析はそのまま使えます。適用時にだけ記録を自動保存して再起動します。",AutoSize=true,MaximumSize=new Size(600,0)};
         var security=new Label{Text="未署名評価版：開発者から別途受け取った照合値が必要です。公開配布情報以外は送信しません。",AutoSize=true,MaximumSize=new Size(600,0)};
         var row=new FlowLayoutPanel{AutoSize=true,WrapContents=true,MaximumSize=new Size(660,0),Margin=Padding.Empty};
-        var backButton=ButtonFor("分析へ戻る");backButton.Click+=(_,_)=>back();
+        var backButton=ButtonFor("分析へ戻る");backButton.Click+=(_,_)=>ReturnToAnalysis();
         row.Controls.AddRange([check,download,local,restart,cancel]);
         flow.Controls.AddRange([title,version,steps,help,status,detail,progress,row,security,digest,backButton]);
         Controls.Add(flow);
@@ -84,5 +85,6 @@ internal sealed class InlineUpdatePanel : UserControl
         operation?.Cancel();
         if(pending!=null)await pending;
     }
+    internal void ReturnToAnalysis()=>back();
     internal void ShowStatus(string value){status.Text=value;Display();}
 }
