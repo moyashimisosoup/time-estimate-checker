@@ -279,7 +279,7 @@ internal static class OwnerPreviewLauncher
             bool first;
             using(var mutex=new Mutex(true,@"Local\AppFactoryApps."+Id,out first))
             {
-                if(!first){MessageBox.Show("アプリまたは更新画面が開いています。",Caption);return 3;}
+                if(!first){if(args.Length!=2||args[0]!="--apply-bundled")MessageBox.Show("アプリまたは更新画面が開いています。",Caption);return 3;}
                 TrustedProfile();
                 if(args.Length==2&&args[0]=="--apply-bundled")return ApplyBundled(args[1]);
                 bool maintenance=Path.GetFileNameWithoutExtension(Application.ExecutablePath).Equals("Maintenance",StringComparison.OrdinalIgnoreCase);
@@ -292,6 +292,6 @@ internal static class OwnerPreviewLauncher
                 return code;
             }
         }
-        catch(Exception){MessageBox.Show("評価版を起動できません。正規のSetupと保存状態を確認してください。",Caption);return 2;}
+        catch(Exception){if(args.Length!=2||args[0]!="--apply-bundled")MessageBox.Show("評価版を起動できません。正規のSetupと保存状態を確認してください。",Caption);return 2;}
     }
 }
