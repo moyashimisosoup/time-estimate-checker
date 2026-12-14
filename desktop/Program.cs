@@ -498,8 +498,14 @@ internal sealed class TimerWindow : RoundedWindow
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
-            await core.ExecuteScriptAsync("document.getElementById('title').value='synthetic dual timer';document.querySelector('[data-min=\\\"5\\\"]').click();document.getElementById('form').requestSubmit();");
-            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer'");
+            await core.ExecuteScriptAsync("""
+                document.getElementById('title').value='synthetic dual timer';
+                document.getElementById('estimateToggle').click();
+                document.getElementById('quickMinutes').value='７分';
+                document.getElementById('quickApply').click();
+                document.getElementById('form').requestSubmit();
+                """);
+            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
             if(!await AutoArchiveAsync())throw new IOException("active JSON mirror failed");
             using(var activeDoc=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath)))
                 if(activeDoc.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("active JSON mirror contents");
@@ -514,8 +520,20 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!blocked && state.records.length===1 && !!state.active");
             // An open editor must not overwrite a record added by another view.
             await second.ExecuteScriptAsync("document.getElementById('retroToggle').click();document.getElementById('retroTitle').value='discarded synthetic draft';");
+            await core.ExecuteScriptAsync("document.getElementById('mini').click()");
+            for(int i=0;i<30&&!mini;i++)await Task.Delay(100);
+            if(!mini)throw new InvalidOperationException("compact not entered");
+            await CycleCompactAsync();
+            await WaitTrue(core,"document.body.classList.contains('micro')");
             await core.ExecuteScriptAsync("document.getElementById('finish').click();");
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===2");
+            await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
+            RefreshChrome(false);
+            await WaitTrue(core,"(()=>{const b=document.getElementById('again').getBoundingClientRect(),h=document.querySelector('#result .result-hero').getBoundingClientRect();return b.bottom<=innerHeight&&b.right<=innerWidth&&b.width>0&&b.height>0&&h.bottom<=b.top;})()");
+            await core.ExecuteScriptAsync("document.getElementById('again').click()");
+            await WaitTrue(core,"!document.body.classList.contains('mini')&&!document.body.classList.contains('micro')&&!document.getElementById('setup').hidden");
+            for(int i=0;i<30&&mini;i++)await Task.Delay(100);
+            if(mini||micro||TopMost)throw new InvalidOperationException("next task did not restore normal size");
             await WaitTrue(second,"blocked && desktopHasDraft()");
             await second.ExecuteScriptAsync("document.getElementById('retroSave').click();");
             await WaitTrue(second,"!writerBusy && blocked");
