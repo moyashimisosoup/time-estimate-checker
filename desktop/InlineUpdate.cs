@@ -13,12 +13,16 @@ internal sealed class InlineUpdate
     private readonly string session, profile, feed, tool;
     internal string CurrentVersion {get;}
     internal bool Prepared {get;private set;}
-    private string? trusted;
+    private string? trusted, approvedVersion, approvedDigest;
+    private readonly string? approvalKey;
+    internal bool HasApprovalKey=>approvalKey!=null;
+    internal bool IsApproved(string version)=>approvedVersion==version&&approvedDigest!=null;
     private readonly static Regex Hex=new(@"\A[0-9a-f]{64}\z",RegexOptions.CultureInvariant);
     private readonly static Regex VersionText=new(@"\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z",RegexOptions.CultureInvariant);
 
     private InlineUpdate(string session,string install)
     {
+        approvalKey=PreviewApproval.LocalKey();
         this.session=session;profile=Path.Combine(session,"profile.json");feed=Path.Combine(session,"feed.json");
         tool=Path.Combine(install,"af-preview-feed.exe");
         CurrentVersion=typeof(InlineUpdate).Assembly.GetName().Version!.ToString(3);
@@ -74,12 +78,21 @@ internal sealed class InlineUpdate
     }
     internal async Task<string?> CheckAsync(CancellationToken ct)
     {
+        approvedVersion=null;approvedDigest=null;
         using var result=await RunAsync(["check","--current-version",CurrentVersion,"--confirm-network"],ct);
         var p=result.RootElement;
         if(p.GetProperty("status").GetString()=="no-newer-in-checked-window")return null;
         if(p.GetProperty("status").GetString()!="candidate")throw new IOException("更新情報を確認できません。");
         string v=p.GetProperty("version").GetString()!;
         CheckVersion(v);
+        if(approvalKey!=null)
+        {
+            string hash=p.GetProperty("manifest").GetProperty("sha256").GetString()!;
+            byte[] signature=await PreviewApproval.FetchAsync(v,ct);
+            if(!PreviewApproval.Verify(approvalKey,v,hash,signature))
+                throw new IOException("独立した更新承認の署名を確認できません。");
+            approvedVersion=v;approvedDigest=hash;
+        }
         return v;
     }
     private void CheckVersion(string v)
@@ -95,6 +108,11 @@ internal sealed class InlineUpdate
     internal async Task PrepareOnlineAsync(string version,string digest,CancellationToken ct)
     {
         CheckVersion(version);
+        if(approvalKey!=null)
+        {
+            if(!IsApproved(version))throw new IOException("新版の承認を確認してください。");
+            digest=approvedDigest!;
+        }
         if(!Hex.IsMatch(digest))throw new IOException("開発者から取得した照合値を確認してください。");
         ClearPackage();
         var p=JsonSerializer.Deserialize<Dictionary<string,JsonElement>>(File.ReadAllText(profile))!;
@@ -104,7 +122,7 @@ internal sealed class InlineUpdate
         {
             using var result=await RunAsync(["download","--version",version,"--trusted-manifest-sha256",digest,"--output",Package,"--confirm-network"],ct);
             if(result.RootElement.GetProperty("status").GetString()!="downloaded-and-checked")throw new IOException("取得に失敗しました。");
-            VerifyPrepared(digest);
+            await Task.Run(()=>VerifyPrepared(digest),ct);
         }
         catch{ClearPackage();throw;}
     }
