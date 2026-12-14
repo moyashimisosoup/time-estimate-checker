@@ -212,6 +212,7 @@ internal sealed class TimerWindow : RoundedWindow
         core.NavigationStarting+=(_,e)=>{if(!IsPage(e.Uri))e.Cancel=true;};
         core.NewWindowRequested+=(_,e)=>e.Handled=true;
         core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+        core.DownloadStarting+=(_,e)=>SaveLocalExport(core,e);
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested+=(_,e)=>{
             if(IsPage(e.Request.Uri)||e.Request.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal))return;
@@ -247,6 +248,53 @@ internal sealed class TimerWindow : RoundedWindow
                 });
                 """);
         return core;
+    }
+
+    // Explicit exports are local files only. No path is accepted from page
+    // messages; only the application's fixed export names may be saved.
+    private static readonly HashSet<string> ExportNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "time-estimate-prediction-trials.json","time-estimate-ai-instructions.md","time-estimate-ai-analysis.md",
+        "time-estimates-transfer.json","time-estimates-received.json","time-estimates-conflict-recovery.json",
+        "time-estimates.csv","time-estimates-timer-only.json","time-estimates.json"
+    };
+    private void SaveLocalExport(CoreWebView2 core,CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Handled=true;
+        try
+        {
+            var download=e.DownloadOperation;
+            string filename=Path.GetFileName(e.ResultFilePath);
+            // Chromium may number a suggested file name because its ordinary
+            // Downloads folder already contains a file; canonicalize only a
+            // bounded suffix before matching the allowlist.
+            filename=System.Text.RegularExpressions.Regex.Replace(filename,@" \([0-9]{1,6}\)(?=\.[^.]+$)","");
+            if(!download.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal)||!ExportNames.Contains(filename))
+                throw new IOException("出力元またはファイル名を確認できません。");
+            string folder=Path.Combine(dataRoot,"exports");
+            DesktopArchive.SafeDirectory(folder);
+            string file=Path.Combine(folder,Path.GetFileNameWithoutExtension(filename)+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]+Path.GetExtension(filename));
+            if(File.Exists(file)||Directory.Exists(file))throw new IOException("出力先が重複しています。");
+            e.ResultFilePath=file;
+            EventHandler<object>? changed=null;
+            changed=async (_,_)=>{
+                try
+                {
+                    if(download.State==CoreWebView2DownloadState.InProgress)return;
+                    download.StateChanged-=changed;
+                    string result=download.State==CoreWebView2DownloadState.Completed&&File.Exists(file)
+                        ?"記録フォルダーの exports に保存しました。":"ファイルを保存できませんでした。";
+                    await core.ExecuteScriptAsync("document.getElementById('message').textContent="+JsonSerializer.Serialize(result));
+                }
+                catch{}
+            };
+            download.StateChanged+=changed;
+        }
+        catch
+        {
+            e.Cancel=true;
+            _=core.ExecuteScriptAsync("document.getElementById('message').textContent='ファイルを安全に保存できませんでした。記録フォルダーを確認してください。'");
+        }
     }
 
     private async Task InitializeAsync()
@@ -395,6 +443,7 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis is {IsDisposed:false} a && a.View.CoreWebView2!=null &&
                await a.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
                MessageBox.Show(a,"編集中の内容は保存されません。終了しますか？","終了の確認",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            Enabled=false;if(analysis is {IsDisposed:false})analysis.Enabled=false;
             archiveTimer.Stop();
             for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
             bool saved=await AutoArchiveAsync(true);
@@ -404,7 +453,7 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}
             Close();
         }
-        finally{closeCheck=false;}
+        finally{closeCheck=false;if(!IsDisposed&&!closingApproved){Enabled=true;if(analysis is {IsDisposed:false})analysis.Enabled=true;}}
     }
 
     private async Task DualSmokeAsync(CoreWebView2 core)
@@ -419,6 +468,9 @@ internal sealed class TimerWindow : RoundedWindow
             if(FormBorderStyle!=FormBorderStyle.None||Region==null)throw new InvalidOperationException("rounded timer shell");
             await core.ExecuteScriptAsync("document.getElementById('title').value='synthetic dual timer';document.querySelector('[data-min=\\\"5\\\"]').click();document.getElementById('form').requestSubmit();");
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer'");
+            if(!await AutoArchiveAsync())throw new IOException("active JSON mirror failed");
+            using(var activeDoc=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath)))
+                if(activeDoc.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("active JSON mirror contents");
             await OpenAnalysisAsync();
             if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
@@ -441,6 +493,20 @@ internal sealed class TimerWindow : RoundedWindow
             if(data.RootElement.GetProperty("records").GetArrayLength()!=2||data.RootElement.GetProperty("active").ValueKind!=JsonValueKind.Null)
                 throw new IOException("JSON mirror contents");
             if(!await AutoArchiveAsync())throw new IOException("repeat mirror failed");
+            using(var previous=JsonDocument.Parse(File.ReadAllText(Path.Combine(dataRoot,"records.previous.json"))))
+                if(previous.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("previous JSON snapshot");
+            // Real WebView2 blob download, local folder only, no save dialog.
+            await second.ExecuteScriptAsync("document.getElementById('json').click()");
+            string exports=Path.Combine(dataRoot,"exports");
+            string? exported=null;
+            for(int i=0;i<80;i++){
+                if(Directory.Exists(exports)){
+                    var files=Directory.GetFiles(exports,"time-estimates-*.json");
+                    if(files.Length==1){try{using var output=JsonDocument.Parse(File.ReadAllText(files[0]));if(output.RootElement.GetProperty("records").GetArrayLength()==2){exported=files[0];break;}}catch{}}
+                }
+                await Task.Delay(100);
+            }
+            if(exported==null)throw new IOException("local JSON export failed");
             closingAnalysis=true;analysis.Close();
             ExitCode=0;Close();
         }
