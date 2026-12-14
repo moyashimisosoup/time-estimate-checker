@@ -323,7 +323,7 @@ function withWriter(action){
   }).catch(()=>warn("保存処理を開始できませんでした。もう一度操作してください。")).finally(()=>{writerBusy=false;});
  }catch{writerBusy=false;warn("保存処理を開始できませんでした。もう一度操作してください。");}
 }
-function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
+function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");if(desktopDual)window.chrome.webview.postMessage("records:changed");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
 function desktopHasDraft(){
  return !$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
 }
@@ -648,7 +648,7 @@ selectionSummary();render();setInterval(tick,250);
 if(desktopDual){
  document.body.classList.add("desktop-shell",desktopRole==="analysis"?"desktop-analysis":"desktop-timer");
  const reload=node("button","記録を再読み込み","subtle");reload.id="desktopReload";reload.type="button";reload.hidden=true;
- reload.onclick=()=>{if(confirm("編集中の内容を破棄して記録を再読み込みしますか？"))desktopRefresh(true);};
+ reload.onclick=()=>window.chrome.webview.postMessage("records:reload");
  $("message").after(reload);
  if(desktopRole==="analysis"){
   setHistory(true);
