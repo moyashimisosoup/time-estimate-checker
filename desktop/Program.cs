@@ -511,7 +511,17 @@ internal sealed class TimerWindow : RoundedWindow
                 await Task.Delay(100);
             }
             if(exported==null)throw new IOException("local JSON export failed");
+            // Update is an ordinary page in the same analysis form.
+            analysis.ShowUpdates(null,()=>Task.CompletedTask,null);
+            if(analysis.Updates==null||!analysis.Updates.Visible||analysis.View.Visible||Application.OpenForms.Count!=2)
+                throw new InvalidOperationException("inline update introduced a separate window");
+            analysis.Updates.ReturnToAnalysis();
+            if(analysis.Updates.Visible||!analysis.View.Visible||Application.OpenForms.Count!=2)
+                throw new InvalidOperationException("inline update navigation");
+            analysis.ShowUpdates(null,()=>Task.CompletedTask,null);
+            await analysis.Updates.CancelAndWaitAsync();
             closingAnalysis=true;analysis.Close();
+            if(Application.OpenForms.Count!=1)throw new InvalidOperationException("update window remained resident");
             ExitCode=0;Close();
         }
         catch(Exception e){Fail(e.Message);}
