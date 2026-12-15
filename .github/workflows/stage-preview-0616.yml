@@ -1,0 +1,26 @@
+name: 0.6.16 publication gate rehearsal (no writes)
+on:
+  pull_request:
+    branches: [ops/review-preview-v0.6.16]
+    paths: ['distribution/publish_github_preview.py','tests/preview_0616_gates.py','.github/workflows/stage-preview-0616.yml','docs/PREVIEW_0616_PUBLICATION.md']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rehearsal:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/stage-preview-v0.6.16'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify refusal boundaries without a publication receipt
+        run: python tests/preview_0616_gates.py
+      - name: Reverify exact assets and app-only notices with read-only receipt
+        run: python distribution/review_preview_0616.py
