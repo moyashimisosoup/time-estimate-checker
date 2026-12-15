@@ -258,6 +258,14 @@ body.desktop-direct #estimateWrap{display:none}
 body.desktop-direct #desktopEntry{display:grid;gap:8px}
 body.desktop-direct #form{gap:12px}
 body.desktop-direct #form #title,body.desktop-direct #form #directValue{border:0;border-bottom:1px solid var(--line);border-radius:6px;background:transparent;box-shadow:none;min-height:44px;padding:8px 6px;transform:none}
+/* F4: short, local phase entrance; never animate window bounds, graph or hit targets. */
+@keyframes timer-arrive{from{opacity:.72}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ body.desktop-direct[data-timer-phase=setup] #setup:not([hidden]),
+ body.desktop-direct[data-timer-phase=running] #running:not([hidden]),
+ body.desktop-direct[data-timer-phase=result] #result:not([hidden]){animation:timer-arrive 160ms ease-out}
+}
+@media(prefers-reduced-motion:reduce){body.desktop-direct #setup,body.desktop-direct #running,body.desktop-direct #result{animation:none!important}}
 /* F2/F3: calm input focus and a local, opaque suggestion list in the timer only. */
 body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:none;border-bottom-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);transform:none}
 @media(forced-colors:active){body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:2px solid Highlight;outline-offset:-2px}}
@@ -773,7 +781,7 @@ const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
 let layoutPhaseSent="", layoutGenerationSeen=0;
-function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;window.chrome.webview.postMessage("phase:"+phase);}}
+function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;document.body.dataset.timerPhase=phase==="paused"?"running":phase;window.chrome.webview.postMessage("phase:"+phase);}}
 if(directEntry)window.chrome.webview.addEventListener("message",e=>{
  const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
  if(!m||Number(m[2])<=layoutGenerationSeen)return;

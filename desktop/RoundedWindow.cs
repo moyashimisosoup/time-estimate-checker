@@ -15,6 +15,8 @@ internal class RoundedWindow : Form
     internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
     private readonly System.Windows.Forms.Timer revealTimer=new(){Interval=100};
     private bool autoHide, keyboardReveal, glass;
+    private long hideAfter;
+    private const int ChromeHideGraceMs=280;
     private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
     private static bool ReadDark()
@@ -46,7 +48,7 @@ internal class RoundedWindow : Form
         title.BackColor=Surface;
         controls.BackColor=Surface;
         hints.SetToolTip(title,"ドラッグして移動");
-        revealTimer.Tick+=(_,_)=>RefreshChrome(Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus);
+        revealTimer.Tick+=(_,_)=>PollChrome();
         FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();};
         title.MouseDown += Drag;
         title.Paint += (_,e) =>
@@ -167,7 +169,7 @@ internal class RoundedWindow : Form
     {button.AccessibleName=description;button.AccessibleDescription=description;hints.SetToolTip(button,description);}
     protected void SetAutoHideChrome(bool compact)
     {
-        autoHide=compact;keyboardReveal=false;
+        autoHide=compact;keyboardReveal=false;hideAfter=0;
         title.Visible=!compact;
         if(quietChrome)title.Text="";
         foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseCompact(compact);
@@ -182,6 +184,15 @@ internal class RoundedWindow : Form
         glass=enabled;
         ApplyChromeMetrics();
         RefreshChrome(!autoHide||Bounds.Contains(Cursor.Position)||keyboardReveal);
+    }
+    // Immediate reveal; a brief grace period avoids flickering at rounded edges.
+    // Never collapse while a native keyboard control retains focus.
+    private void PollChrome()
+    {
+        bool interacting=Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus;
+        long now=Environment.TickCount64;
+        if(interacting){hideAfter=now+ChromeHideGraceMs;RefreshChrome(true);}
+        else if(now>=hideAfter)RefreshChrome(false);
     }
     internal bool ChromeShown=>chrome.Visible;
     internal void RefreshChrome(bool show)
