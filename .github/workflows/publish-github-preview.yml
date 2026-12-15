@@ -1,0 +1,38 @@
+name: Publish reviewed app-only preview
+on:
+  push:
+    branches: ['release/v0.6.*-preview']
+    paths: ['distribution/preview-release-request.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tec-preview-publish
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'moyashimisosoup/time-estimate-checker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python distribution/publish_github_preview.py distribution/preview-release-request.json
+  publish:
+    needs: prepare
+    if: github.repository == 'moyashimisosoup/time-estimate-checker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python distribution/publish_github_preview.py distribution/preview-release-request.json --publish
