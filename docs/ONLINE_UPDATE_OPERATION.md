@@ -33,3 +33,6 @@
 
 ## 状態
 固定CI成果物と通知照合・既存in-app codeの確認済み。発行スクリプトはソース保存のみ、所有者Windows・PowerShell実行試験、公開鍵登録、署名、実Release、実機更新は未検証。公開Releaseは照合時点で0件。GitHub連携はRelease読取のみ確認、所有者環境で既存gh認証を使用する。
+
+## 追加の配布運用CI
+所有者用publisherの既定（read-only）経路をWindows hosted CIでも実際に実行し、固定CI artifactの取得・照合を試験する。CIはcontents/actions readのみ。鍵生成・署名発行・Release変更のswitchはCIで拒否。PowerShell構文、拒否境界、実際のasset検証関数に対する合成正常/異常ケースも試験する。公開・署名の実地成功とは区別する。

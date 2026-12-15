@@ -1,11 +1,12 @@
 #requires -Version 7.0
-# Fixed, independently reviewed release candidate. Owner Windows only.
+# Fixed, independently reviewed release candidate. Publication: owner Windows only.
 # Default: download and verify exact CI payload; no key creation or publication.
 [CmdletBinding()]
 param([switch]$PublishApproved,[switch]$InitializeTrust)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-if(-not $IsWindows -or $env:GITHUB_ACTIONS -eq 'true'){throw 'Owner Windows account required'}
+if(-not $IsWindows){throw 'Windows required'}
+if($env:GITHUB_ACTIONS -eq 'true' -and ($PublishApproved -or $InitializeTrust)){throw 'CI may prepare only; owner Windows account required for trust and publication'}
 if($InitializeTrust -and -not $PublishApproved){throw 'InitializeTrust requires an explicitly approved release operation'}
 if(-not (Get-Command gh -CommandType Application -ErrorAction SilentlyContinue)){throw 'GitHub CLI required on the owner computer'}
 $repo='moyashimisosoup/time-estimate-checker'
