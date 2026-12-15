@@ -253,8 +253,11 @@ def main():
         run([app("0.6.13"),"--smoke-restart-finish",f2],timeout=35)
         # Exercise real AF worker version selection around a prepared work-set
         # journal, not just two standalone executable builds.
-        worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256",digest(b[1]),"--confirm")
-        assert state()["active"]=="0.6.15" and state()["previous"]=="0.6.13"
+        # The reviewed kit swaps active/previous on rollback and retains the
+        # high-water mark. Switch back to the retained verified version rather
+        # than trying to apply the same version twice.
+        worker(install/"app-dist.json","rollback","--confirm")
+        assert state()["active"]=="0.6.15" and state()["previous"]=="0.6.13" and state()["high_water"]=="0.6.15"
         f3=fixture()
         run([app("0.6.15"),"--smoke-worksets-start",f3],timeout=90)
         ws_backup=f3/"worksets.local.json"
@@ -263,8 +266,8 @@ def main():
         assert state()["active"]=="0.6.13"
         run([app("0.6.13"),"--smoke-restart-finish",f3],timeout=35)
         assert digest(ws_backup)==prepared_hash
-        worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256",digest(b[1]),"--confirm")
-        assert state()["active"]=="0.6.15"
+        worker(install/"app-dist.json","rollback","--confirm")
+        assert state()["active"]=="0.6.15" and state()["high_water"]=="0.6.15"
         run([app("0.6.15"),"--smoke-worksets-verify",f3],timeout=90)
         recovered=json.loads(ws_backup.read_text(encoding="utf-8"))
         assert recovered["worksets"]["intent"] is None and len(recovered["worksets"]["links"])==1
@@ -292,7 +295,7 @@ def main():
                   "app_only_notice_files":sorted(app_notice_names),"setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),"zip_size":b[2].stat().st_size,
                   "passed":["fresh Setup","0.6.13 rebuilt exact-source fixture to 0.6.15 app-only worker upgrade, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
                             "paused record compatibility both directions","two actual WebView2 windows, micro alpha/hide/restore and pause/resume icons, floating result, selection CSS, tray icon, RSA approval rejection, JSON mirror",
-                            "update exit code","same-version Setup reinstall retains active","rollback","actual AF worker apply-rollback-reapply around prepared work-set journal, matching record and missing-sidecar restore","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
+                            "update exit code","same-version Setup reinstall retains active","rollback","actual AF worker apply then verified retained-version rollback/switch-back around prepared work-set journal, matching record and missing-sidecar restore","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
                   "not_tested":["physical owner Windows","actual online update click","signed channel and real online release","same-version damaged payload repair","forced power loss / filesystem durability"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
         print(json.dumps(evidence,indent=2))
