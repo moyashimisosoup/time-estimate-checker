@@ -155,3 +155,29 @@ export function restoreSidecar(bundle,existing,timer){
  // every linked completed record must match in both copies.
  return copy(s);
 }
+
+ 
+// Q2: untrusted AI proposal only, not a local backup or an execution command.
+export const AI_WORKSET_PROMPT=`次の作業を、計測用の作業セットJSONに分解してください。
+個人情報、機密情報、評価結果は入力しないでください。
+JSONだけを返し、説明やMarkdownは付けないでください。
+形式：{"kind":"tec.work-set","schema_version":1,"title":"作業セット名","items":[{"id":"a1","title":"作業名","estimate_minutes":null}]}
+項目は1〜200件、名前は1〜200文字、idは英数字・_・-のみ（重複不可）。
+estimate_minutesは1〜10080の整数（分）または不明ならnull。根拠のない時間を作らないでください。
+追加フィールドや実行命令を入れないでください。
+作業内容：
+`;
+export function parseAiWorkset(input){
+ if(typeof input!=="string"||input.length>LIMITS.input||new TextEncoder().encode(input).length>LIMITS.input)fail("JSONは300KB以内で入力してください。");
+ let v;try{v=JSON.parse(input.replace(/^\uFEFF/,""));}catch{fail("正しいJSONを貼り付けてください。コードフェンスは不要です。");}
+ if(!exact(v,["kind","schema_version","title","items"])||v.kind!=="tec.work-set"||v.schema_version!==1||!name(v.title)||!Array.isArray(v.items)||v.items.length<1||v.items.length>LIMITS.items)fail("作業セットJSONの形式・版・名前・件数を確認してください。");
+ const seen=new Set(),rows=[],errors=[];
+ for(const [i,item] of v.items.entries()){
+  if(!exact(item,["id","title","estimate_minutes"])||!id(item.id)||!name(item.title)||!estimate(item.estimate_minutes)){
+   errors.push({line:i+1,message:"項目のID・作業名・見積もり・フィールドを確認してください。"});continue;
+  }
+  if(seen.has(item.id)){errors.push({line:i+1,message:"IDが重複しています。"});continue;}
+  seen.add(item.id);rows.push({line:i+1,title:item.title.trim(),estimateMinutes:item.estimate_minutes});
+ }
+ return {title:v.title.trim(),rows,errors,knownMinutes:rows.reduce((sum,r)=>sum+(r.estimateMinutes??0),0),unknown:rows.filter(r=>r.estimateMinutes===null).length};
+}
