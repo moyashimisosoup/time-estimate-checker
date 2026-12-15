@@ -190,6 +190,7 @@ internal sealed class TimerWindow : RoundedWindow
         MinimumSize = new Size(310, 260);
         if(UsesLayout)SetQuietChrome(true);
         AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync(),"analysis");
+        if(UsesLayout)AddChrome("","作業セットを開く",()=>{if(ready&&layoutPhase=="setup"&&!updateBusy&&!closeCheck)_=view.CoreWebView2.ExecuteScriptAsync("openWorksets()");},"folder");
         compactSize=AddChrome("","表示サイズを切り替える（Ctrl+M）",()=>_ = CycleCompactAsync(),"size");
         compactSize.Visible=false;
         AddContent(view);
@@ -258,12 +259,13 @@ internal sealed class TimerWindow : RoundedWindow
     }
     private void OnLayoutPhase(string phase)
     {
-        if(!UsesLayout||updateBusy||closeCheck||IsDisposed||phase is not ("setup" or "running" or "paused" or "result"))return;
+        if(!UsesLayout||updateBusy||closeCheck||IsDisposed||phase is not ("setup" or "running" or "paused" or "result" or "worksets"))return;
         var prior=layoutPhase;
         if(layoutReady&&phase==prior)return;
         if(prior is "running" or "paused")RememberPlacement();
         layoutReady=true;layoutPhase=phase;
         if(phase=="setup")ApplyLayout("normal",runPlacement,true);
+        else if(phase=="worksets"){ApplyLayout("normal",runPlacement,true);ClientSize=LogicalSize(480,560);ClampToScreen();}
         else if(phase is "running" or "paused" && prior is not ("running" or "paused"))
             ApplyLayout(runPlacement?.Mode??"normal",runPlacement,false);
         else PublishLayout();
@@ -356,6 +358,7 @@ internal sealed class TimerWindow : RoundedWindow
                     case "mini:on": if(role=="timer"&&!UsesLayout)SetMini(true);break;
                     case "mini:off": if(role=="timer"&&!UsesLayout)SetMini(false);break;
                     case "phase:setup": if(role=="timer")OnLayoutPhase("setup");break;
+                    case "phase:worksets": if(role=="timer")OnLayoutPhase("worksets");break;
                     case "phase:running": if(role=="timer")OnLayoutPhase("running");break;
                     case "phase:paused": if(role=="timer")OnLayoutPhase("paused");break;
                     case "phase:result": if(role=="timer")OnLayoutPhase("result");break;
@@ -577,6 +580,7 @@ internal sealed class TimerWindow : RoundedWindow
         closeCheck=true;
         try
         {
+            if(await view.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true"&&MessageBox.Show(this,"編集中の作業は保存されません。終了しますか？","終了の確認",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
             if(analysis?.Updates!=null)await analysis.Updates.CancelAndWaitAsync();
             if(analysis is {IsDisposed:false} a && a.View.CoreWebView2!=null &&
                await a.View.CoreWebView2.ExecuteScriptAsync("!!desktopHasDraft()")=="true" &&
