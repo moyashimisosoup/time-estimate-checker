@@ -1,0 +1,24 @@
+name: Read-only 0.6.16 preview artifact review
+on:
+  pull_request:
+    branches: [ops/preview-release-v0.6.16]
+    paths: ['distribution/preview-0616-review.json','distribution/review_preview_0616.py','distribution/publish_github_preview.py','.github/workflows/review-preview-0616.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/review-preview-v0.6.16'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify candidate payload and notices; anonymously read old public ZIP
+        run: python distribution/review_preview_0616.py
