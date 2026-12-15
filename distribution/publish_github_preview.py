@@ -26,7 +26,11 @@ def gh(*args):
 def api(endpoint):
     return json.loads(gh("api","--hostname","github.com","repos/"+REPO+"/"+endpoint))
 def verify_run(r):
-    expected_branch={"0.6.13":"evaluation/github-preview-update","0.6.14":"fix/desktop-text-selection","0.6.15":"ops/preview-release-v0.6.15"}.get(r["version"])
+    expected_branch={"0.6.13":"evaluation/github-preview-update","0.6.14":"fix/desktop-text-selection","0.6.15":"ops/preview-release-v0.6.15","0.6.16":"ops/preview-release-v0.6.16"}.get(r["version"])
+    if r["version"]=="0.6.16":
+        pinned=valid_receipt(json.loads(Path(__file__).with_name("preview-0616-review.json").read_bytes()),review_only=True)
+        require(pinned["source"]=="2525b8b0cea18c5fe0e95ed319abb5335ff6098f" and pinned["run"]==49557666875,"fixed candidate")
+        require(r==dict(pinned,approved_app_only=True),"receipt differs from reviewed candidate")
     require(expected_branch is not None,"version has no reviewed build lane")
     verify_run_identity(r,expected_branch)
 def verify_run_identity(r,expected_branch):
