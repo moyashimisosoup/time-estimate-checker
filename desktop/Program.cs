@@ -132,6 +132,7 @@ internal sealed class TimerWindow : RoundedWindow
     private AnalysisWindow? analysis;
     private InlineUpdate? inlineUpdate;
     private readonly Icon? appIcon;
+    private readonly Icon? windowIcon;
     private readonly NotifyIcon? trayIcon;
     private bool iconDisposed;
     private bool DualMode => !smoke || mode is "--smoke-dual-desktop" or "--smoke-worksets-start" or "--smoke-worksets-verify";
@@ -174,7 +175,11 @@ internal sealed class TimerWindow : RoundedWindow
         using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
         using (var icon = new Icon(stream, SystemInformation.SmallIconSize))
             appIcon = (Icon)icon.Clone();
-        Icon = appIcon;
+        // Do not scale the small notification icon up for the window/taskbar.
+        using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
+        using (var icon = new Icon(stream, SystemInformation.IconSize))
+            windowIcon = (Icon)icon.Clone();
+        Icon = windowIcon;
         ShowIcon = true;
         if (!smoke || mode == "--smoke-dual-desktop")
         {
@@ -217,7 +222,7 @@ internal sealed class TimerWindow : RoundedWindow
         bool releaseIcon = disposing && !iconDisposed;
         if (releaseIcon) { iconDisposed = true; trayIcon?.Dispose(); }
         base.Dispose(disposing);
-        if (releaseIcon) appIcon?.Dispose();
+        if (releaseIcon) { appIcon?.Dispose(); windowIcon?.Dispose(); }
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
@@ -619,7 +624,7 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
-            if (appIcon == null || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
+            if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
             using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
                 if (shellIcon == null) throw new InvalidOperationException("executable icon missing");

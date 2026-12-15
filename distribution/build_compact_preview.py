@@ -105,7 +105,7 @@ def main():
             (payload/"initial").mkdir()
             launcher=payload/"AFLauncher.exe"
             run([csc,"/nologo","/codepage:65001","/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
-                 "/reference:System.Web.Extensions.dll","/out:"+str(launcher),source])
+                 "/reference:System.Web.Extensions.dll",*(["/win32icon:"+str(ROOT/"desktop/app.ico")] if source == ROOT/"distribution/OwnerPreviewLauncher.cs" else []),"/out:"+str(launcher),source])
             shutil.copy2(launcher,payload/"Maintenance.exe")
             shutil.copy2(os.environ["TEC_FROZEN_WORKER"],payload/"af-update-worker.exe")
             shutil.copy2(notice,payload/"AF-WINDOWS-MIT.txt")
