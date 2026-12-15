@@ -1,0 +1,33 @@
+name: Exact public predecessor to unpublished 0.6.16
+on:
+  pull_request:
+    branches: [ops/preview-release-v0.6.16]
+    paths: ['tests/public_predecessor_0616.py','.github/workflows/review-preview-0616-windows.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-predecessor:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/review-preview-v0.6.16'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Obtain fixed private-to-CI evaluation fixtures
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49482663322 -R moyashimisosoup/time-estimate-checker -n time-estimate-checker-compact-preview-0.6.13 -D "$env:RUNNER_TEMP/tec-public-old"
+          if ($LASTEXITCODE -ne 0) { throw 'Old fixture unavailable' }
+          gh run download 49557666875 -R moyashimisosoup/time-estimate-checker -n time-estimate-checker-compact-preview-0.6.16 -D "$env:RUNNER_TEMP/tec-0616-candidate"
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate fixture unavailable' }
+      - name: Apply real public predecessor and fixed CI package in disposable profile
+        run: python tests/public_predecessor_0616.py
