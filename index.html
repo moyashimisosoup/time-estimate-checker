@@ -258,7 +258,22 @@ body.desktop-direct #estimateWrap{display:none}
 body.desktop-direct #desktopEntry{display:grid;gap:8px}
 body.desktop-direct #form{gap:12px}
 body.desktop-direct #form #title,body.desktop-direct #form #directValue{border:0;border-bottom:1px solid var(--line);border-radius:6px;background:transparent;box-shadow:none;min-height:44px;padding:8px 6px;transform:none}
-body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:2px solid #5B91A3;outline-offset:1px}
+/* F4: short, local phase entrance; never animate window bounds, graph or hit targets. */
+@keyframes timer-arrive{from{opacity:.72}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ body.desktop-direct[data-timer-phase=setup] #setup:not([hidden]),
+ body.desktop-direct[data-timer-phase=running] #running:not([hidden]),
+ body.desktop-direct[data-timer-phase=result] #result:not([hidden]){animation:timer-arrive 160ms ease-out}
+}
+@media(prefers-reduced-motion:reduce){body.desktop-direct #setup,body.desktop-direct #running,body.desktop-direct #result{animation:none!important}}
+/* F2/F3: calm input focus and a local, opaque suggestion list in the timer only. */
+body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:none;border-bottom-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);transform:none}
+@media(forced-colors:active){body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:2px solid Highlight;outline-offset:-2px}}
+body.desktop-direct .title-picker{position:relative;min-width:0}
+body.desktop-direct #titleChoices{position:absolute;z-index:12;top:calc(100% + 3px);left:0;right:0;max-height:116px;overflow:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 12px var(--shade);padding:3px;margin:0}
+body.desktop-direct #titleChoices [role=option]{padding:7px 9px;min-height:30px;cursor:pointer;border:0;border-radius:8px;font-size:13px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.desktop-direct #titleChoices [role=option]:hover,body.desktop-direct #titleChoices [aria-selected=true]{background:var(--soft);color:var(--ink)}
+@media(forced-colors:active){body.desktop-direct #titleChoices [aria-selected=true]{background:Highlight;color:HighlightText}}
 body.desktop-direct #directRow{display:flex;gap:7px;align-items:center}
 body.desktop-direct #directRow input{flex:1;min-width:0}
 body.desktop-direct #directMode{min-height:36px;min-width:66px;padding:4px 9px;font-size:12px}
@@ -271,7 +286,7 @@ body.desktop-direct #directError{margin:0;color:var(--over);font-size:12px}
 body.desktop-direct #form>.primary{width:auto;justify-self:end;min-width:88px;min-height:42px;padding:8px 20px;border-radius:999px}
 
 /* U3: one surface, not a webpage inside a window. Preserve pocket timer geometry. */
-body.desktop-direct:not(.mini):not(.history-open) main{max-width:none;padding:9px 12px}
+body.desktop-direct:not(.mini):not(.history-open) main{max-width:none;padding:5px 11px}
 body.desktop-direct:not(.mini):not(.history-open) #setup,
 body.desktop-direct:not(.mini):not(.history-open) #running,
 body.desktop-direct:not(.mini):not(.history-open) #result{border:0;box-shadow:none;background:transparent;border-radius:0;padding:4px 6px}
@@ -766,7 +781,7 @@ const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
 let layoutPhaseSent="", layoutGenerationSeen=0;
-function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;window.chrome.webview.postMessage("phase:"+phase);}}
+function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;document.body.dataset.timerPhase=phase==="paused"?"running":phase;window.chrome.webview.postMessage("phase:"+phase);}}
 if(directEntry)window.chrome.webview.addEventListener("message",e=>{
  const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
  if(!m||Number(m[2])<=layoutGenerationSeen)return;
@@ -814,9 +829,66 @@ function presetKey(e){
 function paintDirect(){const duration=directMode==="duration";$("directValue").value=directDraft[directMode];$("directValue").placeholder=duration?"何分くらい？":"何時まで？ 例 14:30";$("directValue").inputMode=duration?"numeric":"text";$("directLabel").textContent=duration?"見積もり時間（分・任意）":"終了予定時刻（任意）";$("directMode").textContent=duration?"分 / 時刻":"時刻 / 分";$("directMode").setAttribute("aria-pressed",String(!duration));$("directMode").setAttribute("aria-label",duration?"時刻入力に切り替える":"分入力に切り替える");$("directDayWrap").hidden=duration;$("directPresets").hidden=!duration;directError();directHighlight();}
 function resetDirect(){if(!directEntry)return;directMode="duration";directDraft={duration:"",deadline:""};$("directDay").value="today";paintDirect();directPresets();}
 function directEstimate(now){const value=$("directValue").value;return directMode==="duration"?{kind:"duration",value:E.duration(value)}:{kind:"deadline",value:E.deadline(value,$("directDay").value,now)};}
+function setupTitlePicker(){
+ const input=$("title"), wrap=node("div",null,"title-picker"), list=node("div");
+ list.id="titleChoices";list.setAttribute("role","listbox");list.setAttribute("aria-label","過去の作業名");list.hidden=true;
+ input.before(wrap);wrap.append(input,list);
+ // Only the Windows timer replaces the browser-native popup. Web remains unchanged.
+ input.removeAttribute("list");input.setAttribute("role","combobox");input.setAttribute("aria-autocomplete","list");
+ input.setAttribute("aria-controls",list.id);input.setAttribute("aria-expanded","false");
+ let options=[],active=-1,composing=false;
+ const fold=s=>s.normalize("NFKC").toLocaleLowerCase("ja");
+ function close(){list.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");active=-1;options=[];list.replaceChildren();}
+ function highlight(index){
+  active=index;
+  [...list.children].forEach((el,i)=>el.setAttribute("aria-selected",String(i===active)));
+  if(active<0){input.removeAttribute("aria-activedescendant");return;}
+  const el=list.children[active];input.setAttribute("aria-activedescendant",el.id);
+  if(el.offsetTop<list.scrollTop)list.scrollTop=el.offsetTop;
+  else if(el.offsetTop+el.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=el.offsetTop+el.offsetHeight-list.clientHeight;
+ }
+ function choose(index){
+  if(index<0||index>=options.length)return;
+  input.value=options[index];close();
+  $("directValue").focus();$("directValue").select();
+ }
+ function show(){
+  if(composing||$("setup").hidden)return false;
+  const q=fold(input.value.trim());
+  const names=[...$("titles").options].map(o=>o.value);
+  options=names.filter(n=>!q||fold(n).includes(q));
+  if(!options.length){close();return false;}
+  list.replaceChildren();active=-1;input.removeAttribute("aria-activedescendant");
+  options.forEach((name,i)=>{
+   const el=node("div",name);el.id="title-choice-"+i;el.setAttribute("role","option");el.setAttribute("aria-selected","false");el.title=name;
+   // Keep DOM focus on the combobox until a deliberate selection.
+   el.addEventListener("pointerdown",e=>{if(e.button===0)e.preventDefault();});
+   el.addEventListener("click",()=>choose(i));list.append(el);
+  });
+  list.hidden=false;list.scrollTop=0;input.setAttribute("aria-expanded","true");return true;
+ }
+ input.addEventListener("compositionstart",()=>{composing=true;close();});
+ input.addEventListener("compositionend",()=>{composing=false;show();});
+ input.addEventListener("input",e=>{if(!e.isComposing&&!composing)show();});
+ input.addEventListener("click",()=>{if(list.hidden)show();});
+ input.addEventListener("blur",close);
+ input.addEventListener("keydown",e=>{
+  if(composing||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+   if(e.shiftKey)return;
+   if(list.hidden&&!show())return;
+   e.preventDefault();highlight(active<0?(e.key==="ArrowDown"?0:options.length-1):
+     (active+(e.key==="ArrowDown"?1:-1)+options.length)%options.length);
+  }else if(e.key==="Escape"&&!list.hidden){e.preventDefault();e.stopImmediatePropagation();close();}
+  else if(e.key==="Enter"&&!list.hidden){
+   if(active>=0){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)choose(active);}
+   else close(); // Ordinary Enter still advances to time; never starts the timer.
+  }else if(e.key==="Tab")close();
+ });
+}
 function setupDirect(){
  if(!directEntry)return;
- document.body.classList.add("desktop-direct");$("desktopEntry").hidden=false;resetDirect();
+ document.body.classList.add("desktop-direct");$("desktopEntry").hidden=false;resetDirect();setupTitlePicker();
  $("directMode").onclick=()=>{directDraft[directMode]=$("directValue").value;directMode=directMode==="duration"?"deadline":"duration";paintDirect();$("directValue").focus();};
  $("directValue").addEventListener("input",()=>{directDraft[directMode]=$("directValue").value;directError();directHighlight();});
  $("directDay").addEventListener("change",()=>directError());

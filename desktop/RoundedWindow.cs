@@ -15,6 +15,8 @@ internal class RoundedWindow : Form
     internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
     private readonly System.Windows.Forms.Timer revealTimer=new(){Interval=100};
     private bool autoHide, keyboardReveal, glass;
+    private long hideAfter;
+    private const int ChromeHideGraceMs=280;
     private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
     private static bool ReadDark()
@@ -46,9 +48,19 @@ internal class RoundedWindow : Form
         title.BackColor=Surface;
         controls.BackColor=Surface;
         hints.SetToolTip(title,"ドラッグして移動");
-        revealTimer.Tick+=(_,_)=>RefreshChrome(Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus);
+        revealTimer.Tick+=(_,_)=>PollChrome();
         FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();};
         title.MouseDown += Drag;
+        title.Paint += (_,e) =>
+        {
+            if(!quietChrome || autoHide || title.ClientSize.Width<ScaleDip(36))return;
+            // A small, quiet drag grip, not a second title or an interactive button.
+            using var pen=new Pen(Muted,Math.Max(1f,DeviceDpi/96f)){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            int x=ScaleDip(11), y=title.ClientSize.Height/2;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            e.Graphics.DrawLine(pen,x,y,x+ScaleDip(15),y);
+        };
+        DpiChanged+=(_,_)=>ApplyChromeMetrics();
         chrome.MouseDown += Drag;
         chrome.Controls.Add(title);
         chrome.Controls.Add(controls);
@@ -70,6 +82,7 @@ internal class RoundedWindow : Form
         hints.SetToolTip(button,description);
         button.Click += (_,_)=>action();
         controls.Controls.Add(button);
+        ApplyChromeMetrics();
         return button;
     }
 
@@ -80,11 +93,10 @@ internal class RoundedWindow : Form
         private readonly string label;
         internal ChromeButton(string kind,string text){this.kind=kind;label=text;RebuildIcon();}
         internal void UseCompact(bool compact){Text=compact?"":label;AutoSize=!compact&&label.Length>0;if(!AutoSize)Size=MinimumSize;}
-        internal void UseGlass(bool enabled)
+        internal void UseMetrics(Size minimum)
         {
-            int side=Math.Max(24,(int)Math.Round((enabled?26:34)*DeviceDpi/96d));
-            MinimumSize=new Size(side,side);
-            if(!AutoSize)Size=MinimumSize;
+            MinimumSize=minimum;
+            if(!AutoSize)Size=minimum;
         }
         protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);RebuildIcon();}
         private void RebuildIcon()
@@ -126,16 +138,42 @@ internal class RoundedWindow : Form
         quietChrome=quiet;
         title.Text=quiet?"":Text;
         // Keep the dedicated native drag surface; no WebView hit-testing or click-through.
-        if(!glass){chrome.Height=Math.Max(28,(int)Math.Round((quiet?32:36)*DeviceDpi/96d));Padding=new Padding(quiet?3:5);}
+        title.Cursor=quiet?Cursors.SizeAll:Cursors.Default;
+        ApplyChromeMetrics();
+        title.Invalidate();
     }
+    private int ScaleDip(int value)=>Math.Max(1,(int)Math.Round(value*DeviceDpi/96d));
+    private void ApplyChromeMetrics()
+    {
+        // Keep button height inside the strip, including margins, at every DPI.
+        int strip=glass?28:quietChrome?28:36;
+        int w=glass?26:quietChrome?30:34, h=glass?25:quietChrome?25:32;
+        chrome.SuspendLayout();
+        controls.SuspendLayout();
+        try
+        {
+            chrome.Height=ScaleDip(strip);
+            // Normal timer retains a genuine resize gutter. Pocket layout stays unchanged.
+            Padding=new Padding(ScaleDip(glass?1:5));
+            foreach(var button in controls.Controls.OfType<ChromeButton>())
+            {
+                button.Margin=new Padding(ScaleDip(1),ScaleDip(1),ScaleDip(1),0);
+                button.UseMetrics(new Size(ScaleDip(w),ScaleDip(h)));
+            }
+        }
+        finally{controls.ResumeLayout(true);chrome.ResumeLayout(true);}
+    }
+    internal bool ChromeFits => controls.Controls.OfType<Button>().Where(b=>b.Visible)
+        .All(b=>b.Top>=0 && b.Bottom<=chrome.ClientSize.Height);
     protected void SetChromeDescription(Button button,string description)
     {button.AccessibleName=description;button.AccessibleDescription=description;hints.SetToolTip(button,description);}
     protected void SetAutoHideChrome(bool compact)
     {
-        autoHide=compact;keyboardReveal=false;
+        autoHide=compact;keyboardReveal=false;hideAfter=0;
         title.Visible=!compact;
         if(quietChrome)title.Text="";
         foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseCompact(compact);
+        ApplyChromeMetrics();
         if(compact){RefreshChrome(Bounds.Contains(Cursor.Position));revealTimer.Start();}
         else{revealTimer.Stop();RefreshChrome(true);}
     }
@@ -144,10 +182,17 @@ internal class RoundedWindow : Form
     protected void SetGlass(bool enabled)
     {
         glass=enabled;
-        Padding=new Padding(enabled?1:quietChrome?3:5);
-        chrome.Height=Math.Max(24,(int)Math.Round((enabled?28:quietChrome?32:36)*DeviceDpi/96d));
-        foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseGlass(enabled);
+        ApplyChromeMetrics();
         RefreshChrome(!autoHide||Bounds.Contains(Cursor.Position)||keyboardReveal);
+    }
+    // Immediate reveal; a brief grace period avoids flickering at rounded edges.
+    // Never collapse while a native keyboard control retains focus.
+    private void PollChrome()
+    {
+        bool interacting=Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus;
+        long now=Environment.TickCount64;
+        if(interacting){hideAfter=now+ChromeHideGraceMs;RefreshChrome(true);}
+        else if(now>=hideAfter)RefreshChrome(false);
     }
     internal bool ChromeShown=>chrome.Visible;
     internal void RefreshChrome(bool show)

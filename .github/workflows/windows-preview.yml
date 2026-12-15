@@ -43,9 +43,10 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -PassThru
+          $err = Join-Path $env:RUNNER_TEMP "tec-dual-smoke-stderr.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -RedirectStandardError $err -PassThru
           if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "Dual desktop smoke timed out" }
-          if ($p.ExitCode -ne 0) { throw "Dual desktop smoke exit $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) { if (Test-Path $err) { Get-Content -Encoding utf8 $err }; throw "Dual desktop smoke exit $($p.ExitCode)" }
       - name: Verify persistence across two actual Windows processes
         shell: pwsh
         run: |

@@ -77,6 +77,7 @@ internal static class Program
         catch (Exception e)
         {
             if (!smoke) MessageBox.Show("起動できませんでした。WebView2 Runtimeを確認してください。\n" + e.Message, "起動エラー");
+            else ReportSmokeFailure(e.Message);
             return 1;
         }
         finally
@@ -84,6 +85,12 @@ internal static class Program
             // Only the isolated, randomly named smoke profile is eligible for cleanup.
             if (smoke && !restart) { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
+    }
+    internal static void ReportSmokeFailure(string reason)
+    {
+        // Synthetic smoke runs only. Never emit production task names or records.
+        try { using var output=Console.OpenStandardError(); var bytes=Encoding.UTF8.GetBytes("TEC-SMOKE: "+reason+"\n"); output.Write(bytes);output.Flush(); }
+        catch(IOException){}catch(UnauthorizedAccessException){}
     }
     private static bool RemoveSmokeProfile(string root)
     {
@@ -623,7 +630,7 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
-            if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
             using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
@@ -634,8 +641,23 @@ internal sealed class TimerWindow : RoundedWindow
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"(()=>{const s=document.getElementById('setup'),b=document.querySelector('#form button[type=submit]').getBoundingClientRect();return getComputedStyle(s).borderTopWidth==='0px'&&getComputedStyle(s).boxShadow==='none'&&b.bottom<=innerHeight&&b.width>0;})()");
-            await core.ExecuteScriptAsync("""
-                document.getElementById('title').value='synthetic dual timer';
+            var entryCheck=await core.ExecuteScriptAsync("""
+                (()=>{try{
+                const title=document.getElementById('title'), list=document.getElementById('titleChoices'), dl=document.getElementById('titles');
+                const assert=(v,m)=>{if(!v)throw Error(m);};
+                const key=(k,extra={})=>title.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...extra}));
+                for(const name of ['synthetic alpha','synthetic beta','other']){const option=document.createElement('option');option.value=name;dl.append(option);}
+                title.focus();title.value='synthetic';title.dispatchEvent(new Event('input',{bubbles:true}));
+                assert(!title.hasAttribute('list')&&title.getAttribute('role')==='combobox'&&!list.hidden&&list.children.length===2,'local title suggestions');
+                key('ArrowDown');assert(title.getAttribute('aria-activedescendant')===list.children[0].id,'suggestion arrow');
+                key('Escape');assert(list.hidden&&title.value==='synthetic'&&document.activeElement===title,'suggestion escape');
+                title.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+                key('Enter',{isComposing:true});assert(document.activeElement===title&&list.hidden,'suggestion IME');
+                title.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+                key('ArrowDown');key('ArrowDown');key('Enter');
+                assert(list.hidden&&title.value==='synthetic beta'&&document.activeElement.id==='directValue'&&!state.active,'suggestion selection');
+                dl.replaceChildren();
+                title.value='synthetic dual timer';
                 document.getElementById('title').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
                 if(document.activeElement.id!=='directValue')throw Error('title Enter focus');
                 const keyEvent=(k,repeat=false)=>new KeyboardEvent('keydown',{key:k,repeat,bubbles:true,cancelable:true});
@@ -661,8 +683,12 @@ internal sealed class TimerWindow : RoundedWindow
                 if(state.active)throw Error('repeat should not start');
                 entry.value='７分';
                 document.getElementById('directValue').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+                return true;
+                }catch(e){return String(e);}})()
                 """);
+            if(entryCheck!="true")throw new InvalidOperationException("direct entry smoke: "+entryCheck);
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
+            await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
             // Verify the actual embedded Chromium CSS in each timer mode without
@@ -703,6 +729,7 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!writerBusy && state.active?.status!=='paused' && document.getElementById('pause').getAttribute('aria-label')==='中断'");
             await core.ExecuteScriptAsync("document.getElementById('finish').click();");
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===2");
+            await WaitTrue(core,"document.body.dataset.timerPhase==='result'");
             await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
             RefreshChrome(false);
             await WaitTrue(core,"(()=>{const b=document.getElementById('again').getBoundingClientRect(),h=document.querySelector('#result .result-hero').getBoundingClientRect();return b.bottom<=innerHeight&&b.right<=innerWidth&&b.width>0&&b.height>0&&h.bottom<=b.top;})()");
@@ -810,6 +837,7 @@ internal sealed class TimerWindow : RoundedWindow
     {
         ExitCode = 1;
         if (!smoke) MessageBox.Show("起動・動作確認に失敗しました。\n" + reason, "時間チェッカー");
+        else Program.ReportSmokeFailure(reason);
         Close();
     }
 
