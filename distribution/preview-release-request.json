@@ -1,0 +1,15 @@
+{
+  "version": "0.6.13",
+  "source": "46741922428abd0994905178a24df2cb3c9fa87a",
+  "checkout": "6253995e263317d68ea310df2972330a33856712",
+  "tree": "71860cc6cfadf9ac43a002f96a98cd284258bdbb",
+  "run": 49482663322,
+  "artifact": 16852345603,
+  "artifact_digest": "cbb4232b59698071cb4ef6899bcf37216d74a651d6365defb2028b6ccf1b2e84",
+  "manifest_sha256": "86a54eb6842a6a10d93f34c4805b62bc8055ebb8d05cae89c84fe4b133d76272",
+  "zip_sha256": "4197d8da567fbd839c89f62b8a1177fb06ff33b4769a52246c8376cfa30fb517",
+  "zip_size": 50482519,
+  "notice_artifact": 16852600416,
+  "notice_digest": "4e4ab138bb4322353336432bceadd5a2ab8139228cc8dcfd1e1bd726666a307f",
+  "approved_app_only": true
+}
