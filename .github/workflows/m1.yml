@@ -34,3 +34,6 @@ jobs:
 
       - name: Exercise optional login and sync UI in real Chrome
         run: python3 tests/outbox_browser.py auth-ui-browser.html
+
+      - name: Exercise work-set preview and list in real Chrome
+        run: python3 tests/outbox_browser.py worksets-view-browser.html
