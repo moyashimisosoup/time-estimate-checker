@@ -12,9 +12,9 @@ def require(ok,msg):
     if not ok: raise ValueError(msg)
 def hashfile(p):
     with Path(p).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-def valid_receipt(r):
+def valid_receipt(r, *, review_only=False):
     require(type(r)==dict and set(r)==FIELDS,"receipt fields")
-    require(r["approved_app_only"] is True,"explicit app-only preview approval required")
+    require(r["approved_app_only"] is (not review_only),"explicit app-only preview approval required" if not review_only else "review receipt must not authorize publication")
     require(re.fullmatch(r"0\.6\.(?:1[3-9]|[2-9][0-9]|[1-9][0-9]{2,4})",r["version"]) is not None,"preview version")
     for k in ("source","checkout","tree"):require(re.fullmatch("[0-9a-f]{40}",r[k]) is not None,k)
     for k in ("artifact_digest","manifest_sha256","zip_sha256","notice_digest"):require(re.fullmatch("[0-9a-f]{64}",r[k]) is not None,k)
@@ -26,9 +26,11 @@ def gh(*args):
 def api(endpoint):
     return json.loads(gh("api","--hostname","github.com","repos/"+REPO+"/"+endpoint))
 def verify_run(r):
-    run=api("actions/runs/"+str(r["run"]))
     expected_branch={"0.6.13":"evaluation/github-preview-update","0.6.14":"fix/desktop-text-selection","0.6.15":"ops/preview-release-v0.6.15"}.get(r["version"])
     require(expected_branch is not None,"version has no reviewed build lane")
+    verify_run_identity(r,expected_branch)
+def verify_run_identity(r,expected_branch):
+    run=api("actions/runs/"+str(r["run"]))
     require(run["head_sha"]==r["source"] and run["head_branch"]==expected_branch and run["event"]=="pull_request" and run["status"]=="completed" and run["conclusion"]=="success" and run["path"].split("@")[0]==".github/workflows/windows-compact-preview.yml","unexpected run")
     for k in ("source","checkout"):
         c=api("git/commits/"+r[k])
@@ -36,8 +38,8 @@ def verify_run(r):
     for key,dig,name in [("artifact","artifact_digest","time-estimate-checker-compact-preview-"+r["version"]),("notice_artifact","notice_digest","time-estimate-checker-"+r["version"]+"-release-notice-review")]:
         a=api("actions/artifacts/"+str(r[key]))
         require(a["id"]==r[key] and a["name"]==name and not a["expired"] and a["digest"]=="sha256:"+r[dig] and a["workflow_run"]["id"]==r["run"] and a["workflow_run"]["head_sha"]==r["source"],"artifact identity")
-def prepare(r,work):
-    verify_run(r)
+def prepare(r,work, *, verify=verify_run):
+    verify(r)
     app=work/"delivery";notice=work/"notices"
     gh("run","download",r["run"],"-R",REPO,"-n","time-estimate-checker-compact-preview-"+r["version"],"-D",app)
     gh("run","download",r["run"],"-R",REPO,"-n","time-estimate-checker-"+r["version"]+"-release-notice-review","-D",notice)
@@ -88,6 +90,7 @@ def verify_assets(rel,r,files,draft):
         a=next(x for x in assets if x["name"]==f.name)
         require(a["state"]=="uploaded" and a["size"]==f.stat().st_size and a["digest"]=="sha256:"+hashfile(f),"remote asset mismatch")
 def publish(r,files):
+    valid_receipt(r)
     tag="v"+r["version"]+"-preview"
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("GITHUB_REPOSITORY")==REPO and os.environ.get("GITHUB_EVENT_NAME")=="push" and os.environ.get("GITHUB_REF")=="refs/heads/release/"+tag,"explicit release branch required")
     require(not matching_releases(tag),"release already exists; no overwrite")
