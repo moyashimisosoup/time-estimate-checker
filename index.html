@@ -492,6 +492,15 @@ const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!
 const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
+let layoutPhaseSent="", layoutGenerationSeen=0;
+function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;window.chrome.webview.postMessage("phase:"+phase);}}
+if(directEntry)window.chrome.webview.addEventListener("message",e=>{
+ const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
+ if(!m||Number(m[2])<=layoutGenerationSeen)return;
+ layoutGenerationSeen=Number(m[2]);document.body.classList.toggle("mini",m[1]!=="normal");document.body.classList.toggle("micro",m[1]==="micro");
+ $("mini").textContent=m[1]==="normal"?"小さく":m[1]==="mini"?"さらに小さく":"通常に戻す";
+ $("mini").setAttribute("aria-pressed",String(m[1]!=="normal"));
+});
 let directMode="duration", directDraft={duration:"",deadline:""},directComposing=false;
 function directError(s=""){ $("directError").textContent=s;$("directError").hidden=!s;$("directValue").setAttribute("aria-invalid",String(!!s)); }
 function directHighlight(){let n=null;try{n=E.duration($("directValue").value)}catch{}for(const b of $("directPresets").children)b.setAttribute("aria-pressed",String(n!==null&&Number(b.dataset.value)===n));}
@@ -545,7 +554,7 @@ function desktopRefresh(discard=false){
   raw=value;state=next;blocked=false;
   if(last)last=state.records.find(r=>r.id===last.id)||null;
   if(state.active)last=null;
-  if(!state.active&&!last&&desktopRole==="timer"){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}
+  if(!state.active&&!last&&desktopRole==="timer"&&!directEntry){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}
   $("activeNotice").hidden=!state.active;
   if($("desktopReload"))$("desktopReload").hidden=true;
   warn("");render();return true;
@@ -596,8 +605,8 @@ const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).s
 $("form").addEventListener("submit",e=>{e.preventDefault();if(directEntry&&(directComposing||$("setup").hidden))return;withWriter(begin);});
 function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer")){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
 $("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
-$("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
-$("again").onclick=()=>{document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();resetDirect();render();$("title").focus();};
+$("mini").onclick=()=>{if(directEntry){window.chrome.webview.postMessage("mini:cycle");return;}const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
+$("again").onclick=()=>{if(!directEntry)document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();resetDirect();render();$("title").focus();};
 function setHistory(open){closeBubble();closePeriod();$("historyPanel").hidden=!open;document.body.classList.toggle("history-open",open);$("historyToggle").setAttribute("aria-expanded",String(open));$("historyToggle").textContent=open?"タイマー":"履歴・分析";$("activeNotice").hidden=!state.active;if(open){renderHistory();$("analysisHeading").focus({preventScroll:true});}else $("historyToggle").focus({preventScroll:true});window.scrollTo(0,0);}
 $("historyToggle").onclick=()=>setHistory($("historyPanel").hidden);$("closeHistory").onclick=()=>setHistory(false);
 document.querySelectorAll("[data-analysis-jump]").forEach(b=>b.onclick=()=>{const target=$(b.dataset.analysisJump);if(!target)return;const heading=target.querySelector("h3");heading.focus({preventScroll:true});(b.dataset.analysisJump==="overview"?$("analysisNav"):target).scrollIntoView({block:"start",behavior:"auto"});});
@@ -698,7 +707,7 @@ let renderedResult=null;
 function resultTime(ms){if(ms===0)return "0秒";if(ms<60000)return ms<1000?"1秒未満":Math.floor(ms/1000)+"秒";if(ms<3600000)return (Math.round(ms/6000)/10)+"分";const total=Math.round(ms/60000),hours=Math.floor(total/60),minutes=total%60;return hours+"時間"+(minutes?minutes+"分":"");}
 function resultLine(label,value,pct,plan,d){const row=node("div",null,"result-line");row.append(node("span",label,"result-label"),node("strong",resultTime(value)));const track=node("div",null,"result-track"),fill=node("div",null,"result-fill");track.setAttribute("aria-hidden","true");fill.style.width=pct+"%";if(plan)fill.classList.add("result-plan");else{const work=node("span",null,"result-segment result-work");work.style.width=d.workPct+"%";fill.append(work);if(d.pausePct>0){const pause=node("span",null,"result-segment result-pause");pause.style.width=d.pausePct+"%";fill.append(pause);}}track.append(fill);row.append(track);return row;}
 function renderResult(r){if(renderedResult===r)return;const fresh=renderedResult?.id!==r.id;renderedResult=r;const d=C.resultData(r),box=$("summary");box.classList.remove("result-reveal");box.replaceChildren();if(r.title)box.append(node("p",r.title,"result-task"));const hero=node("div",null,"result-hero"),actual=node("div",resultTime(d.actual),"result-actual");const label=node("small","実際の時間");actual.append(label);hero.append(actual);if(d.ratio!==null){const status=node("div",null,"result-status");status.append(node("small","想定時間の"),node("span",ratioText(d.ratio),"result-ratio"),node("small",d.difference>0?"見積もりより長く":d.difference<0?"見積もりより短く":"見積もりどおり"));const natural=C.naturalRatio(d.ratio);if(natural)status.append(node("small",natural,"result-natural"));hero.append(status);}box.append(hero,makeBudget(d.estimate,d.actual));const detail=node("details",null,"result-chart-detail");detail.append(node("summary","時間の内訳"));const chart=node("div",null,"result-chart");if(d.estimate!==null)chart.append(resultLine("見積もり",d.estimate,d.estimatePct,true,d));chart.append(resultLine("実績",d.actual,d.actualPct,false,d));detail.append(chart);box.append(detail);if(d.pause>0){const keys=node("div",null,"result-breakdown");for(const [name,val,cls] of [["実作業",d.work,"result-work"],["中断",d.pause,"result-pause"]]){const key=node("span");key.append(node("i",null,"result-key "+cls),document.createTextNode(name+" "+resultTime(val)));keys.append(key);}box.append(keys);}else if(d.pause===null)box.append(node("p","実作業・中断の内訳は不明","result-note"));if(d.estimate===null)box.append(node("p","見積もりなし","result-note"));else if(d.difference!==0)box.append(node("p",resultTime(Math.abs(d.difference))+(d.difference>0?" 超過":" 早く完了"),"result-note"));if(fresh){void box.offsetWidth;box.classList.add("result-reveal");}}
-function render(){const a=state.active;$("setup").hidden=!!a||!!last;$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();}
+function render(){const a=state.active;$("setup").hidden=!!a||!!last;$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();sendLayoutPhase();}
 let backtestRecords=null,backtestCache=null;
 const trialPrefix="time-estimate-checker.prediction-trial.v1.";
 function readTrials(){
@@ -895,6 +904,7 @@ if(desktopDual){
  }else{
   $("historyToggle").onclick=()=>window.chrome.webview.postMessage("analysis:open");
   setupDirect();
+  document.addEventListener("keydown",e=>{if(e.isComposing||e.repeat)return;if(e.ctrlKey&&e.key.toLowerCase()==="m"){e.preventDefault();window.chrome.webview.postMessage("mini:cycle");}else if(e.key==="F10"&&document.body.classList.contains("mini")){e.preventDefault();window.chrome.webview.postMessage("mini:menu");}});
  }
 }
 </script></body></html>

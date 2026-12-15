@@ -114,6 +114,13 @@ internal sealed class TimerWindow : RoundedWindow
     private readonly System.Windows.Forms.Timer smokeDeadline = new() { Interval = 20000 };
     private Rectangle normalBounds;
     private bool mini, micro;
+    private readonly PlacementStore placementStore;
+    private RunningPlacement? runPlacement;
+    private string layoutPhase="setup";
+    private bool layoutApplying,layoutReady;
+    private int layoutGeneration;
+    private bool UsesLayout => DualMode;
+    private string LayoutMode=>micro?"micro":mini?"mini":"normal";
     private readonly Button compactSize;
     private bool ready;
     private bool updateBusy;
@@ -153,10 +160,12 @@ internal sealed class TimerWindow : RoundedWindow
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
+        placementStore=new PlacementStore(root);
         inlineUpdate = smokeMode.Length==0&&IsManagedEvaluationPayload()?InlineUpdate.TryCreate():null;
         mode = smokeMode;
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
+        if(UsesLayout)runPlacement=placementStore.Load();
         Text = "時間の見積もりの甘さチェッカー";
         // The same original multi-size icon is embedded in the EXE and the live tray.
         // The notification icon does not introduce background/close-to-tray behavior.
@@ -184,6 +193,7 @@ internal sealed class TimerWindow : RoundedWindow
         compactSize.Visible=false;
         AddContent(view);
         archiveTimer.Tick += async (_,_)=>await AutoArchiveAsync();
+        ResizeEnd += (_,_)=>RememberPlacement();
         FormClosing += CheckCloseAsync;
         Shown += async (_, _) =>
         {
@@ -204,6 +214,66 @@ internal sealed class TimerWindow : RoundedWindow
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
     private Size LogicalSize(int w, int h) => new((int)Math.Round(w * DeviceDpi / 96d), (int)Math.Round(h * DeviceDpi / 96d));
+
+    private void RememberPlacement()
+    {
+        if(!UsesLayout||!layoutReady||layoutApplying||layoutPhase is not ("running" or "paused")||WindowState!=FormWindowState.Normal)return;
+        var screen=Screen.FromRectangle(Bounds);
+        var p=RunningPlacement.Capture(Bounds,screen.WorkingArea,screen.DeviceName,DeviceDpi,LayoutMode,
+            RunningPlacement.Dip(ClientSize.Width,DeviceDpi),RunningPlacement.Dip(ClientSize.Height,DeviceDpi));
+        if(p.Valid){runPlacement=p;placementStore.Save(p);}
+    }
+    private void PublishLayout()
+    {
+        if(view.CoreWebView2!=null)
+            view.CoreWebView2.PostWebMessageAsString("layout:"+LayoutMode+":"+(++layoutGeneration));
+    }
+    private void ApplyLayout(string target,RunningPlacement? position,bool center)
+    {
+        if(layoutApplying)return;
+        layoutApplying=true;
+        try{
+            if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;
+            var screen=position==null?Screen.FromRectangle(Bounds):
+                Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==position.Monitor)??Screen.FromRectangle(Bounds);
+            // Move onto target monitor before choosing DPI-scaled dimensions.
+            if(Screen.FromRectangle(Bounds).DeviceName!=screen.DeviceName)Location=screen.WorkingArea.Location;
+            mini=target!="normal";micro=target=="micro";
+            TopMost=mini;
+            compactSize.Visible=mini;
+            SetGlass(micro);SetAutoHideChrome(mini);
+            MinimumSize=LogicalSize(micro?190:mini?232:310,micro?110:mini?148:260);
+            int w=micro?190:mini?280:350,h=micro?110:mini?184:350;
+            if(!center&&position?.Mode==target){w=Math.Clamp(position.Width,micro?190:mini?232:310,1000);h=Math.Clamp(position.Height,micro?110:mini?148:260,1000);}
+            ClientSize=LogicalSize(w,h);
+            var area=screen.WorkingArea;
+            if(center||position==null)
+                Location=new Point(area.Left+Math.Max(0,(area.Width-Width)/2),area.Top+Math.Max(0,(area.Height-Height)/2));
+            else Bounds=position.Locate(area,DeviceDpi,Size);
+            ClampToScreen();PublishLayout();
+        }finally{layoutApplying=false;}
+    }
+    private void OnLayoutPhase(string phase)
+    {
+        if(!UsesLayout||updateBusy||closeCheck||IsDisposed||phase is not ("setup" or "running" or "paused" or "result"))return;
+        var prior=layoutPhase;
+        if(layoutReady&&phase==prior)return;
+        if(prior is "running" or "paused")RememberPlacement();
+        layoutReady=true;layoutPhase=phase;
+        if(phase=="setup")ApplyLayout("normal",runPlacement,true);
+        else if(phase is "running" or "paused" && prior is not ("running" or "paused"))
+            ApplyLayout(runPlacement?.Mode??"normal",runPlacement,false);
+        else PublishLayout();
+    }
+    private void LayoutCycle()
+    {
+        if(!layoutReady||layoutPhase is not ("running" or "paused")||layoutApplying||updateBusy||closeCheck)return;
+        var screen=Screen.FromRectangle(Bounds);
+        var anchor=RunningPlacement.Capture(Bounds,screen.WorkingArea,screen.DeviceName,DeviceDpi,LayoutMode,
+            RunningPlacement.Dip(ClientSize.Width,DeviceDpi),RunningPlacement.Dip(ClientSize.Height,DeviceDpi));
+        string target=LayoutMode switch{"normal"=>"mini","mini"=>"micro",_=>"normal"};
+        ApplyLayout(target,anchor,false);RememberPlacement();
+    }
 
     private void SetMini(bool value)
     {
@@ -234,6 +304,7 @@ internal sealed class TimerWindow : RoundedWindow
     }
     private async Task CycleCompactAsync()
     {
+        if(UsesLayout){LayoutCycle();return;}
         if(!ready||!mini||view.CoreWebView2==null)return;
         if(!micro)
         {
@@ -279,8 +350,12 @@ internal sealed class TimerWindow : RoundedWindow
             {
                 switch(e.TryGetWebMessageAsString())
                 {
-                    case "mini:on": if(role=="timer")SetMini(true);break;
-                    case "mini:off": if(role=="timer")SetMini(false);break;
+                    case "mini:on": if(role=="timer"&&!UsesLayout)SetMini(true);break;
+                    case "mini:off": if(role=="timer"&&!UsesLayout)SetMini(false);break;
+                    case "phase:setup": if(role=="timer")OnLayoutPhase("setup");break;
+                    case "phase:running": if(role=="timer")OnLayoutPhase("running");break;
+                    case "phase:paused": if(role=="timer")OnLayoutPhase("paused");break;
+                    case "phase:result": if(role=="timer")OnLayoutPhase("result");break;
                     case "mini:cycle": if(role=="timer")_ = CycleCompactAsync();break;
                     case "mini:menu": if(role=="timer")RevealChromeFromKeyboard();break;
                     case "analysis:open": if(role=="timer")_ = OpenAnalysisAsync();break;
@@ -296,7 +371,7 @@ internal sealed class TimerWindow : RoundedWindow
         await core.AddScriptToExecuteOnDocumentCreatedAsync(
             "Object.defineProperty(window,'tecDesktopDual',{value:"+ (DualMode?"true":"false")+
             "});Object.defineProperty(window,'tecDesktopRole',{value:"+JsonSerializer.Serialize(role)+"});");
-        if(role=="timer")
+        if(role=="timer"&&!UsesLayout)
             await core.AddScriptToExecuteOnDocumentCreatedAsync("""
                 document.addEventListener("DOMContentLoaded", () => {
                     const send = () => window.chrome.webview.postMessage(document.body.classList.contains("mini") ? "mini:on" : "mini:off");
@@ -593,6 +668,7 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!document.body.classList.contains('mini')&&!document.body.classList.contains('micro')&&!document.getElementById('setup').hidden");
             for(int i=0;i<30&&mini;i++)await Task.Delay(100);
             if(mini||micro||TopMost)throw new InvalidOperationException("next task did not restore normal size");
+            if(runPlacement?.Mode!="micro"||placementStore.Load()?.Mode!="micro")throw new InvalidOperationException("running placement not retained");
             await WaitTrue(second,"blocked && desktopHasDraft()");
             await second.ExecuteScriptAsync("document.getElementById('retroSave').click();");
             await WaitTrue(second,"!writerBusy && blocked");
@@ -628,6 +704,12 @@ internal sealed class TimerWindow : RoundedWindow
             await analysis.Updates.CancelAndWaitAsync();
             closingAnalysis=true;analysis.Close();
             if(Application.OpenForms.Count!=1)throw new InvalidOperationException("update window remained resident");
+            // Use an additional task only after the original archive assertions.
+            await core.ExecuteScriptAsync("document.getElementById('title').value='synthetic next placement';document.getElementById('directValue').value='5';document.getElementById('form').requestSubmit()");
+            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic next placement' && document.body.classList.contains('micro')");
+            if(!micro||!TopMost||runPlacement?.Mode!="micro")throw new InvalidOperationException("next start did not restore micro");
+            await core.ExecuteScriptAsync("document.getElementById('finish').click()");
+            await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===3");
             ExitCode=0;Close();
         }
         catch(Exception e){Fail(e.Message);}
