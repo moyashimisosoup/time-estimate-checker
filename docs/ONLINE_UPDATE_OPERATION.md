@@ -6,7 +6,7 @@
 ## 正本と凍結
 - [次期作業セット設計](TIMER_AND_WORK_SETS.md) B1〜B6を維持。Q1一覧、Q2 AI取込、Q3予測、Q4アダプターはオンライン更新実地成功後に再開。実装しない。
 - バイナリ正本は 7e2d5483aabf64aa45cf97a6c806cb1abb84dc16、CI checkout 8ab72996d74efe32a58e208e49a74312fd2443aa（同tree 26bb5237d79322fc5f47dc8e1f087c01c01277df）。
-- CI 49471442415 success、artifact 16847612281（2026-12-22 05:31頃 UTCの保持期限に注意。正確な期限はAPIで再確認）。同版を再ビルドして差し替えない。
+- CI 49471442415 success、artifact 16847612281（API確認済み保持期限 2026-12-22 14:33:45 JST。期限後の同版再ビルド禁止）。同版を再ビルドして差し替えない。
 - manifest SHA256 2f357c4a08c7d58440bd678d430d64626d3d4fd44a2a90b880dcb91b5d0bd019、ZIP SHA256 d2ae2736b4e77b3231eee4fd2f112cd233252d5e28dff9c9c3d9b89f9651c1df。
 - この運用ブランチの変更は既存のCI合格バイナリには入れない。タグはバイナリ正本のcommitに付与する。Setupは公開しない。
 
