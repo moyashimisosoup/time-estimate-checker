@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <title>Time Estimate Checker clock</title>
-  <circle cx="50" cy="50" r="46" fill="#5B91A3"/>
-  <circle cx="50" cy="50" r="41.4" fill="#2F4A63"/>
-  <path d="M50 8.6 A41.4 41.4 0 0 1 91.4 50 L80 50 A30 30 0 0 0 50 20Z" fill="#CFEAE0"/>
-  <path d="M50 23.5 V50 L32 62" stroke="white" stroke-width="9.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <title>Time Estimate Checker tray clock</title>
+  <circle cx="50" cy="50" r="47" fill="#131B2B"/>
+  <circle cx="50" cy="50" r="39.5" fill="none" stroke="#CFEAE0" stroke-width="9"/>
+  <path d="M50 27 V50 L69 58" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>

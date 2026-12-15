@@ -71,6 +71,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify deterministic multi-resolution tray icon
+        run: python desktop/generate_app_icon.py --check
       - name: Verify App Factory health adapter contract
         shell: pwsh
         run: python tests/af_smoke.py "$env:RUNNER_TEMP\tec-preview\TimeEstimateChecker.exe"
