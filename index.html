@@ -266,6 +266,7 @@ body.desktop-direct #directDay{min-height:36px}
 body.desktop-direct #directPresets{display:flex;gap:4px;flex-wrap:wrap;min-height:32px}
 body.desktop-direct #directPresets button{min-height:32px;padding:4px 10px;font-size:12px;box-shadow:none}
 body.desktop-direct #directPresets button[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+body.desktop-direct #directPresets button:focus-visible{outline:2px solid #5B91A3;outline-offset:2px}
 body.desktop-direct #directError{margin:0;color:var(--over);font-size:12px}
 body.desktop-direct #form>.primary{width:auto;justify-self:end;min-width:88px;min-height:42px;padding:8px 20px;border-radius:999px}
 </style></head><body><main>
@@ -276,7 +277,7 @@ body.desktop-direct #form>.primary{width:auto;justify-self:end;min-width:88px;mi
 <label for="directValue" class="sr-only" id="directLabel">見積もり時間（分・任意）</label>
 <div id="directRow"><input id="directValue" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="何分くらい？"><button type="button" id="directMode" aria-pressed="false" aria-label="時刻入力に切り替える">分 / 時刻</button></div>
 <label id="directDayWrap" hidden>終了予定日 <select id="directDay"><option value="today">今日</option><option value="tomorrow">明日</option></select></label>
-<div id="directPresets" aria-label="よく使う見積もり"></div><p id="directError" role="status" hidden></p>
+<div id="directPresets" role="toolbar" aria-label="よく使う見積もり" aria-describedby="directPresetKeys"></div><span id="directPresetKeys" class="sr-only">下矢印またはTabで候補へ移動。左右矢印で候補を移動し、EnterまたはSpaceで時間を入力。Escapeで入力欄へ戻ります。</span><p id="directError" role="status" hidden></p>
 </div>
 <div class="estimate-wrap" id="estimateWrap">
 <button class="estimate-toggle" id="estimateToggle" type="button" aria-expanded="false" aria-controls="estimateBubble"><span><span id="estimateText">どのくらい？（任意）</span><span id="estimateSub" class="estimate-sub" hidden></span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -503,8 +504,41 @@ if(directEntry)window.chrome.webview.addEventListener("message",e=>{
 });
 let directMode="duration", directDraft={duration:"",deadline:""},directComposing=false;
 function directError(s=""){ $("directError").textContent=s;$("directError").hidden=!s;$("directValue").setAttribute("aria-invalid",String(!!s)); }
-function directHighlight(){let n=null;try{n=E.duration($("directValue").value)}catch{}for(const b of $("directPresets").children)b.setAttribute("aria-pressed",String(n!==null&&Number(b.dataset.value)===n));}
-function directPresets(){const box=$("directPresets");box.replaceChildren();for(const n of E.presets(state.records)){const b=document.createElement("button");b.type="button";b.dataset.value=n;b.textContent=n+"分";b.onclick=()=>{$("directValue").value=String(n);directDraft.duration=String(n);directError();directHighlight();$("directValue").focus();};box.append(b);}directHighlight();}
+function presetButtons(){return [...$("directPresets").children];}
+function presetTabStop(button){for(const b of presetButtons())b.tabIndex=b===button?0:-1;}
+function directHighlight(){
+ let n=null;try{if(directMode==="duration")n=E.duration($("directValue").value)}catch{}
+ const buttons=presetButtons();let selected=null;
+ for(const b of buttons){const yes=n!==null&&Number(b.dataset.value)===n;b.setAttribute("aria-pressed",String(yes));if(yes)selected=b;}
+ const focused=buttons.find(b=>b===document.activeElement);
+ presetTabStop(focused||selected||buttons[0]);
+}
+function focusPreset(){if(directMode!=="duration"||$("setup").hidden||$("directPresets").hidden)return false;const buttons=presetButtons(),b=buttons.find(b=>b.tabIndex===0)||buttons[0];if(!b)return false;b.focus();return true;}
+function directPresets(){
+ const box=$("directPresets");box.replaceChildren();
+ for(const n of E.presets(state.records)){
+  const b=document.createElement("button");b.type="button";b.dataset.value=n;b.textContent=n+"分";b.tabIndex=-1;
+  b.onfocus=()=>presetTabStop(b);
+  b.onclick=()=>{if(directMode!=="duration"||$("setup").hidden)return;$("directValue").value=String(n);directDraft.duration=String(n);directError();$("directValue").focus();directHighlight();};
+  box.append(b);
+ }
+ directHighlight();
+}
+function presetKey(e){
+ if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||directMode!=="duration"||$("setup").hidden)return;
+ const buttons=presetButtons(),i=buttons.indexOf(document.activeElement);if(i<0)return;
+ let next=i;
+ switch(e.key){
+ case "ArrowLeft":next=(i+buttons.length-1)%buttons.length;break;
+ case "ArrowRight":next=(i+1)%buttons.length;break;
+ case "Home":next=0;break;
+ case "End":next=buttons.length-1;break;
+ case "Escape":e.preventDefault();$("directValue").focus();return;
+ case "Enter":case " ":e.preventDefault();if(!e.repeat)buttons[i].click();return;
+ default:return;
+ }
+ e.preventDefault();buttons[next].focus();
+}
 function paintDirect(){const duration=directMode==="duration";$("directValue").value=directDraft[directMode];$("directValue").placeholder=duration?"何分くらい？":"何時まで？ 例 14:30";$("directValue").inputMode=duration?"numeric":"text";$("directLabel").textContent=duration?"見積もり時間（分・任意）":"終了予定時刻（任意）";$("directMode").textContent=duration?"分 / 時刻":"時刻 / 分";$("directMode").setAttribute("aria-pressed",String(!duration));$("directMode").setAttribute("aria-label",duration?"時刻入力に切り替える":"分入力に切り替える");$("directDayWrap").hidden=duration;$("directPresets").hidden=!duration;directError();directHighlight();}
 function resetDirect(){if(!directEntry)return;directMode="duration";directDraft={duration:"",deadline:""};$("directDay").value="today";paintDirect();directPresets();}
 function directEstimate(now){const value=$("directValue").value;return directMode==="duration"?{kind:"duration",value:E.duration(value)}:{kind:"deadline",value:E.deadline(value,$("directDay").value,now)};}
@@ -514,6 +548,10 @@ function setupDirect(){
  $("directMode").onclick=()=>{directDraft[directMode]=$("directValue").value;directMode=directMode==="duration"?"deadline":"duration";paintDirect();$("directValue").focus();};
  $("directValue").addEventListener("input",()=>{directDraft[directMode]=$("directValue").value;directError();directHighlight();});
  $("directDay").addEventListener("change",()=>directError());
+ $("directPresets").addEventListener("keydown",presetKey);
+ $("directValue").addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"&&!directComposing&&!e.isComposing&&e.keyCode!==229&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&focusPreset())e.preventDefault();
+ });
  for(const id of ["title","directValue"]){const input=$(id);input.addEventListener("compositionstart",()=>directComposing=true);input.addEventListener("compositionend",()=>directComposing=false);input.addEventListener("keydown",e=>{if(e.key!=="Enter")return;if(e.isComposing||directComposing||e.keyCode===229)return;e.preventDefault();if(!E.enter(e,directComposing)||$("setup").hidden)return;if(id==="title"){$("directValue").focus();$("directValue").select();}else $("form").requestSubmit();});}
  if(!state.active&&!last)$("title").focus({preventScroll:true});
 }
