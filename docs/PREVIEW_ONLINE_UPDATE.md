@@ -1,4 +1,4 @@
-# APP-038 online preview updates (v0.6.11 candidate)
+# APP-038 online preview updates (v0.6.12 candidate)
 
 The personal Windows Setup remains separate from the public update payload. The online path uses the exact reviewed AF preview feed/worker (commit a3c305f207b3dd64a675352b46f4275344d65b3a), with an independent approval of the manifest digest. This is not an Authenticode signature, not a new signed production channel, and not a change to the AF trust gate.
 
@@ -12,7 +12,7 @@ It creates an RSA 3072-bit non-exportable current-user CNG signing key and insta
 
 ## Each release
 
-1. Build and verify a real newer version, using the exact final successful CI artifact and source commit. Record the independent CI manifest/ZIP SHA-256 values. The locally installed version must be lower than the target; if the owner has installed 0.6.11, test a real 0.6.12+ update, not a same-version repackage.
+1. Build and verify a real newer version, using the exact final successful CI artifact and source commit. Record the independent CI manifest/ZIP SHA-256 values. The locally installed version must be lower than the target; the previous delivered candidate was 0.6.11 (source 20ecfc8d68b05b134e90c0c933079a38be052fd1); the next candidate is 0.6.12, never a same-version repackage.
 2. Only the app-only `timeestimatechecker-preview-update.zip` and `manifest.json` are needed for online update; do not publish the personal Setup or frozen Python worker/feed. Review exact NuGet runtime/WebView2 notices embedded in the app ZIP and the redistribution terms. The wider Setup notices and signing/provider rights remain distinct. Do not publish until the app-only package review passes.
 3. Extract the two files from the exact successful artifact into a fresh directory. On the owner signer PC, use the independently reviewed manifest digest (not a hash learned only from the download):
 
