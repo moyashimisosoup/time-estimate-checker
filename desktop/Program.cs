@@ -125,6 +125,7 @@ internal sealed class TimerWindow : RoundedWindow
     private InlineUpdate? inlineUpdate;
     private readonly Icon? appIcon;
     private readonly NotifyIcon? trayIcon;
+    private bool iconDisposed;
     private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
@@ -195,9 +196,10 @@ internal sealed class TimerWindow : RoundedWindow
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); }
+        bool releaseIcon = disposing && !iconDisposed;
+        if (releaseIcon) { iconDisposed = true; trayIcon?.Dispose(); }
         base.Dispose(disposing);
-        if (disposing) appIcon?.Dispose();
+        if (releaseIcon) appIcon?.Dispose();
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
