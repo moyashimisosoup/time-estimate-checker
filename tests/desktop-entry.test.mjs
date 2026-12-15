@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const E=runInNewContext(html.match(/<script id="desktop-entry-core">([\s\S]*?)<\/script>/)[1]+';makeDesktopEntry()');
+test('duration accepts NFKC integer and blank; rejects invalid nonblank',()=>{for(const x of ['10','１０分',' 10 分 '])assert.equal(E.duration(x),10);assert.equal(E.duration('　'),null);for(const x of ['0','-1','1.5','10081','10x','１時間'])assert.throws(()=>E.duration(x));});
+test('deadline is explicit today or tomorrow, never implicit rollover',()=>{const now=new Date(2026,11,15,14,0).getTime();assert.equal(E.deadline('１４：３０','today',now),new Date(2026,11,15,14,30).getTime());assert.throws(()=>E.deadline('13:59','today',now));assert.equal(E.deadline('13:59','tomorrow',now),new Date(2026,11,16,13,59).getTime());assert.throws(()=>E.deadline('24:00','today',now));assert.equal(E.deadline('','today',now),null);});
+test('history presets stable, deduplicated, excludes unsuitable records',()=>{const rec=(id,n,startAt,extra={})=>({id,initialEstimateMs:n*60000,startAt,status:'completed',entryMode:'prospective',...extra});const rows=[rec('a',7,8),rec('b',7,7),rec('c',12,6),rec('d',12,5),rec('e',20,4),rec('f',20,3),rec('f',20,3),rec('g',99,10,{analysisExcluded:true}),rec('h',8.5,11)];assert.deepEqual([...E.presets(rows)],[5,7,10,12,20]);assert.deepEqual([...E.presets(rows.slice(0,2))],[5,10,15,30,60]);});
+test('IME, repeat and non-Enter never trigger entry advance',()=>{assert.equal(E.enter({key:'Enter'}),true);for(const e of [{key:'Enter',isComposing:true},{key:'Enter',keyCode:229},{key:'Enter',repeat:true},{key:'Tab'}])assert.equal(E.enter(e),false);assert.equal(E.enter({key:'Enter'},true),false);});

@@ -252,10 +252,32 @@ body.desktop-timer,body.desktop-timer *{-webkit-user-select:none;user-select:non
 body.desktop-timer :is(input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"]){-webkit-user-select:text;user-select:text}
 body.desktop-timer #historyPanel,body.desktop-timer #historyPanel *{-webkit-user-select:text;user-select:text}
 body.desktop-timer #historyPanel button,body.desktop-timer #historyPanel button *{-webkit-user-select:none;user-select:none}
+
+/* U1: Windows-only entry adapter; Web keeps the established collapsed editor. */
+body.desktop-direct #estimateWrap{display:none}
+body.desktop-direct #desktopEntry{display:grid;gap:8px}
+body.desktop-direct #form{gap:12px}
+body.desktop-direct #form #title,body.desktop-direct #form #directValue{border:0;border-bottom:1px solid var(--line);border-radius:6px;background:transparent;box-shadow:none;min-height:44px;padding:8px 6px;transform:none}
+body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:2px solid #5B91A3;outline-offset:1px}
+body.desktop-direct #directRow{display:flex;gap:7px;align-items:center}
+body.desktop-direct #directRow input{flex:1;min-width:0}
+body.desktop-direct #directMode{min-height:36px;min-width:66px;padding:4px 9px;font-size:12px}
+body.desktop-direct #directDay{min-height:36px}
+body.desktop-direct #directPresets{display:flex;gap:4px;flex-wrap:wrap;min-height:32px}
+body.desktop-direct #directPresets button{min-height:32px;padding:4px 10px;font-size:12px;box-shadow:none}
+body.desktop-direct #directPresets button[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+body.desktop-direct #directError{margin:0;color:var(--over);font-size:12px}
+body.desktop-direct #form>.primary{width:auto;justify-self:end;min-width:88px;min-height:42px;padding:8px 20px;border-radius:999px}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
 <label class="sr-only" for="title">何をしますか？</label><input id="title" list="titles" maxlength="200" placeholder="何をしますか？" autocomplete="off"><datalist id="titles"></datalist>
+<div id="desktopEntry" hidden>
+<label for="directValue" class="sr-only" id="directLabel">見積もり時間（分・任意）</label>
+<div id="directRow"><input id="directValue" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="何分くらい？"><button type="button" id="directMode" aria-pressed="false" aria-label="時刻入力に切り替える">分 / 時刻</button></div>
+<label id="directDayWrap" hidden>終了予定日 <select id="directDay"><option value="today">今日</option><option value="tomorrow">明日</option></select></label>
+<div id="directPresets" aria-label="よく使う見積もり"></div><p id="directError" role="status" hidden></p>
+</div>
 <div class="estimate-wrap" id="estimateWrap">
 <button class="estimate-toggle" id="estimateToggle" type="button" aria-expanded="false" aria-controls="estimateBubble"><span><span id="estimateText">どのくらい？（任意）</span><span id="estimateSub" class="estimate-sub" hidden></span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <div class="bubble" id="estimateBubble" hidden>
@@ -418,6 +440,42 @@ function makeCore(){
   function csv(records){return [["作業名","開始","完了","見積もり(秒)","経過(秒)","作業(秒)","中断(秒)","記録方法","分析除外","訂正回数"],...records.map(r=>[r.title,new Date(r.startAt).toISOString(),new Date(r.endAt).toISOString(),r.initialEstimateMs===null?"":r.initialEstimateMs/1000,r.wall/1000,r.active==null?"":r.active/1000,r.paused==null?"":r.paused/1000,r.entryMode,r.analysisExcluded?"yes":"no",r.corrections?.length||0])].map(row=>row.map(csvCell).join(",")).join("\r\n");}
   return {empty,start,elapsed,transition,stats,csv,groupStats,retrospective,revise,chartData,resultData,percentText,aiInstruction,aiPacket,prediction,backtest,importPlan,calibration,interruption,errorDistribution,improvementHints,trialPrediction,makeTrial,validTrial,trialSummary,normalizeTrial,trialPlan,archivePlan,naturalRatio};
 }
+</script><script id="desktop-entry-core">
+function makeDesktopEntry(){
+ const minute=60000,max=10080;
+ function duration(value){
+  const s=String(value).normalize("NFKC").trim();
+  if(!s)return null;
+  const m=s.match(/^(\d{1,5})\s*分?$/u);
+  if(!m||Number(m[1])<1||Number(m[1])>max)throw Error("1〜10080分で入力してください。");
+  return Number(m[1]);
+ }
+ function deadline(value,day,now){
+  const s=String(value).normalize("NFKC").trim();
+  if(!s)return null;
+  const m=s.match(/^(\d{1,2}):(\d{2})$/);
+  if(!m||+m[1]>23||+m[2]>59||!["today","tomorrow"].includes(day))throw Error("時刻を 14:30 のように入力してください。");
+  const date=new Date(now);date.setHours(12,0,0,0);if(day==="tomorrow")date.setDate(date.getDate()+1);
+  const y=date.getFullYear(),mo=date.getMonth(),d=date.getDate(),hr=+m[1],mi=+m[2];
+  const t=new Date(y,mo,d,hr,mi,0,0);
+  const same=v=>v.getFullYear()===y&&v.getMonth()===mo&&v.getDate()===d&&v.getHours()===hr&&v.getMinutes()===mi;
+  if(!same(t))throw Error("存在しない時刻です。別の時刻を指定してください。");
+  // Reject ambiguous local times (offset changes around the selected time).
+  const delta=(new Date(t.getTime()+24*60*minute).getTimezoneOffset()-t.getTimezoneOffset())*minute;
+  if(delta>0&&same(new Date(t.getTime()+delta)))throw Error("時刻が曖昧です。別の時刻を指定してください。");
+  if(t.getTime()<=now||t.getTime()-now>max*minute)throw Error("未来の時刻を指定してください。翌日は「明日」を選んでください。");
+  return t.getTime();
+ }
+ function presets(records){
+  const seen=new Set(),counts=new Map();
+  const rows=[...records].filter(r=>r&&r.status==="completed"&&r.entryMode==="prospective"&&!r.analysisExcluded&&typeof r.id==="string"&&Number.isFinite(r.startAt)&&Number.isInteger(r.initialEstimateMs/minute)&&r.initialEstimateMs/minute>=1&&r.initialEstimateMs/minute<=max).sort((a,b)=>b.startAt-a.startAt).filter(r=>{if(seen.has(r.id))return false;seen.add(r.id);return true;}).slice(0,50);
+  for(const r of rows){const n=r.initialEstimateMs/minute;const v=counts.get(n)||{n,count:0,recent:r.startAt};v.count++;counts.set(n,v);}
+  const frequent=rows.length<5?[]:[...counts.values()].filter(v=>v.count>=2).sort((a,b)=>b.count-a.count||b.recent-a.recent||a.n-b.n).slice(0,3).map(v=>v.n);
+  return [...new Set([...frequent,5,10,15,30,60])].slice(0,5).sort((a,b)=>a-b);
+ }
+ const enter=(e,composing=false)=>e.key==="Enter"&&!e.isComposing&&!composing&&e.keyCode!==229&&!e.repeat;
+ return {duration,deadline,presets,enter};
+}
 </script><script>
 "use strict";
 const C=makeCore(),$=id=>document.getElementById(id),key="time-estimate-checker.v1";
@@ -433,6 +491,23 @@ const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!
 // host and all ordinary browser behavior keep their original path.
 const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
+const directEntry=desktopRole==="timer", E=makeDesktopEntry();
+let directMode="duration", directDraft={duration:"",deadline:""},directComposing=false;
+function directError(s=""){ $("directError").textContent=s;$("directError").hidden=!s;$("directValue").setAttribute("aria-invalid",String(!!s)); }
+function directHighlight(){let n=null;try{n=E.duration($("directValue").value)}catch{}for(const b of $("directPresets").children)b.setAttribute("aria-pressed",String(n!==null&&Number(b.dataset.value)===n));}
+function directPresets(){const box=$("directPresets");box.replaceChildren();for(const n of E.presets(state.records)){const b=document.createElement("button");b.type="button";b.dataset.value=n;b.textContent=n+"分";b.onclick=()=>{$("directValue").value=String(n);directDraft.duration=String(n);directError();directHighlight();$("directValue").focus();};box.append(b);}directHighlight();}
+function paintDirect(){const duration=directMode==="duration";$("directValue").value=directDraft[directMode];$("directValue").placeholder=duration?"何分くらい？":"何時まで？ 例 14:30";$("directValue").inputMode=duration?"numeric":"text";$("directLabel").textContent=duration?"見積もり時間（分・任意）":"終了予定時刻（任意）";$("directMode").textContent=duration?"分 / 時刻":"時刻 / 分";$("directMode").setAttribute("aria-pressed",String(!duration));$("directMode").setAttribute("aria-label",duration?"時刻入力に切り替える":"分入力に切り替える");$("directDayWrap").hidden=duration;$("directPresets").hidden=!duration;directError();directHighlight();}
+function resetDirect(){if(!directEntry)return;directMode="duration";directDraft={duration:"",deadline:""};$("directDay").value="today";paintDirect();directPresets();}
+function directEstimate(now){const value=$("directValue").value;return directMode==="duration"?{kind:"duration",value:E.duration(value)}:{kind:"deadline",value:E.deadline(value,$("directDay").value,now)};}
+function setupDirect(){
+ if(!directEntry)return;
+ document.body.classList.add("desktop-direct");$("desktopEntry").hidden=false;resetDirect();
+ $("directMode").onclick=()=>{directDraft[directMode]=$("directValue").value;directMode=directMode==="duration"?"deadline":"duration";paintDirect();$("directValue").focus();};
+ $("directValue").addEventListener("input",()=>{directDraft[directMode]=$("directValue").value;directError();directHighlight();});
+ $("directDay").addEventListener("change",()=>directError());
+ for(const id of ["title","directValue"]){const input=$(id);input.addEventListener("compositionstart",()=>directComposing=true);input.addEventListener("compositionend",()=>directComposing=false);input.addEventListener("keydown",e=>{if(e.key!=="Enter")return;if(e.isComposing||directComposing||e.keyCode===229)return;e.preventDefault();if(!E.enter(e,directComposing)||$("setup").hidden)return;if(id==="title"){$("directValue").focus();$("directValue").select();}else $("form").requestSubmit();});}
+ if(!state.active&&!last)$("title").focus({preventScroll:true});
+}
 const coordinatedWriter=(!isolatedDesktop||desktopDual)&&typeof navigator.locks?.request==="function";
 let writerBusy=false,writerHeld=false,writerPending=Promise.resolve();
 function writerIdle(){return writerPending;}
@@ -516,13 +591,13 @@ $("applyDeadline").onclick=()=>{const t=new Date($("deadline").value).getTime(),
 for(const [id,apply] of [["minutes","applyDuration"],["deadline","applyDeadline"]])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$(apply).click();}});
 document.addEventListener("click",e=>{if(!$("estimateBubble").hidden&&!$("estimateWrap").contains(e.target))closeBubble();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("estimateBubble").hidden){e.preventDefault();closeBubble(true);}});
-function begin(){if(state.active)return;const now=Date.now();let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
+function begin(){if(state.active)return;const now=Date.now();if(directEntry){try{const d=directEstimate(now);selection=d.value===null?null:d;}catch(err){directError(err.message);$("directValue").focus();return;}}let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
 const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());if(save({...state,active})){last=null;render();}}
-$("form").addEventListener("submit",e=>{e.preventDefault();withWriter(begin);});
+$("form").addEventListener("submit",e=>{e.preventDefault();if(directEntry&&(directComposing||$("setup").hidden))return;withWriter(begin);});
 function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer")){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
 $("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
 $("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
-$("again").onclick=()=>{document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();render();$("title").focus();};
+$("again").onclick=()=>{document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();resetDirect();render();$("title").focus();};
 function setHistory(open){closeBubble();closePeriod();$("historyPanel").hidden=!open;document.body.classList.toggle("history-open",open);$("historyToggle").setAttribute("aria-expanded",String(open));$("historyToggle").textContent=open?"タイマー":"履歴・分析";$("activeNotice").hidden=!state.active;if(open){renderHistory();$("analysisHeading").focus({preventScroll:true});}else $("historyToggle").focus({preventScroll:true});window.scrollTo(0,0);}
 $("historyToggle").onclick=()=>setHistory($("historyPanel").hidden);$("closeHistory").onclick=()=>setHistory(false);
 document.querySelectorAll("[data-analysis-jump]").forEach(b=>b.onclick=()=>{const target=$(b.dataset.analysisJump);if(!target)return;const heading=target.querySelector("h3");heading.focus({preventScroll:true});(b.dataset.analysisJump==="overview"?$("analysisNav"):target).scrollIntoView({block:"start",behavior:"auto"});});
@@ -819,6 +894,7 @@ if(desktopDual){
   $("closeHistory").onclick=()=>window.chrome.webview.postMessage("analysis:close");
  }else{
   $("historyToggle").onclick=()=>window.chrome.webview.postMessage("analysis:open");
+  setupDirect();
  }
 }
 </script></body></html>

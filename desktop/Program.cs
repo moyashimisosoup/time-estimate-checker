@@ -536,17 +536,17 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await core.ExecuteScriptAsync("""
                 document.getElementById('title').value='synthetic dual timer';
-                document.getElementById('estimateToggle').click();
-                document.getElementById('quickMinutes').value='７分';
-                document.getElementById('quickApply').click();
-                document.getElementById('form').requestSubmit();
+                document.getElementById('title').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+                if(document.activeElement.id!=='directValue')throw Error('title Enter focus');
+                document.getElementById('directValue').value='７分';
+                document.getElementById('directValue').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
                 """);
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
             // Verify the actual embedded Chromium CSS in each timer mode without
             // interfering with the existing keyboard/pointer handlers.
-            await WaitTrue(core,"(()=>{const b=document.body, before=b.className;try{return ['','mini','mini micro'].every(mode=>{b.className='desktop-shell desktop-timer '+mode;return ['clock','timerLabel','bar','pause','finish','summary','again'].every(id=>getComputedStyle(document.getElementById(id)).userSelect==='none')&&getComputedStyle(document.getElementById('title')).userSelect==='text'&&getComputedStyle(document.getElementById('quickMinutes')).userSelect==='text';});}finally{b.className=before;}})()");
+            await WaitTrue(core,"(()=>{const b=document.body, before=b.className;try{return ['','mini','mini micro'].every(mode=>{b.className='desktop-shell desktop-timer '+mode;return ['clock','timerLabel','bar','pause','finish','summary','again'].every(id=>getComputedStyle(document.getElementById(id)).userSelect==='none')&&getComputedStyle(document.getElementById('title')).userSelect==='text'&&getComputedStyle(document.getElementById('directValue')).userSelect==='text';});}finally{b.className=before;}})()");
 
             await core.ExecuteScriptAsync("window.tecModeTestRaw=localStorage.getItem(key);document.getElementById('clock').click()");
             await WaitTrue(core,"timerMode==='down' && localStorage.getItem(timerModeKey)==='down' && document.getElementById('timerLabel').textContent==='残り時間' && localStorage.getItem(key)===window.tecModeTestRaw");

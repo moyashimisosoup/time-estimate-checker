@@ -1,0 +1,2 @@
+# U1 implementation checkpoint
+Design #67 is the implementation basis; #68 is a parallel design with minor differences (preset allocation and rounding). Use #67: up to three history suggestions, no rounding of deadline-derived fractional values, five slots, no auto-start. Windows dual timer only, existing Web and single-view smoke path remain unchanged. Time input supports today/tomorrow; arbitrary date picker, final responsive native size and placement U2/U3 remain later work. No release or version bump. Actual WebView2 regression and owner IME/mouse checks pending.
