@@ -1,0 +1,31 @@
+name: Public preview live Windows acceptance
+on:
+  push:
+    branches: ['release/v0.6.13-preview']
+    paths: ['tests/public_preview_integration.py','.github/workflows/public-preview-live.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-update:
+    if: github.repository == 'moyashimisosoup/time-estimate-checker'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Obtain exact old Setup for disposable fixture only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49471442415 -R moyashimisosoup/time-estimate-checker -n time-estimate-checker-compact-preview-0.6.12 -D "$env:RUNNER_TEMP/tec-public-old"
+          if ($LASTEXITCODE -ne 0) { throw 'Old fixture unavailable' }
+      - name: Real public GitHub download, app-only update, record and rollback verification
+        run: python tests/public_preview_integration.py
