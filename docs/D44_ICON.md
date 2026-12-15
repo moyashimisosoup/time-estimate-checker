@@ -1,0 +1,5 @@
+# D44 desktop icon
+
+Owner-approved design: D44 (2026-12-15), two left-aligned rounded bars, upper estimate and lower actual. Preserve the original 24-unit geometry, transparent background, #5B91A3 and #779E94. No border, arrow, dotted line, or excess marker. Render each ICO size independently with 8x8 coverage sampling. 16/20/24/32/40/48/64/128 pixels, 32-bit BGRA and AND masks. Reproduce or verify with `python desktop/generate_app_icon.py [--check]`.
+
+The EXE embeds app.ico; the timer selects a system window-size icon separately from the small NotifyIcon. Future owner/compact Setup builds embed D44 in AFLauncher.exe (and its Maintenance.exe copy); the old compact fixture is intentionally unchanged. Existing app-only updates do not replace installed launchers, shortcuts or icon caches. Do not modify the update trust gates or force icon-cache clearing. Verify real running and pinned icons, tray, light/dark backgrounds and 100/125/150% scaling on Windows. No release/version changes in this PR.

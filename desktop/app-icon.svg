@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <title>Time Estimate Checker clock</title>
-  <circle cx="50" cy="50" r="46" fill="#5B91A3"/>
-  <circle cx="50" cy="50" r="41.4" fill="#2F4A63"/>
-  <path d="M50 8.6 A41.4 41.4 0 0 1 91.4 50 L80 50 A30 30 0 0 0 50 20Z" fill="#CFEAE0"/>
-  <path d="M50 23.5 V50 L32 62" stroke="white" stroke-width="9.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <title>Time Estimate Checker D44: estimate and actual</title>
+  <rect x="1" y="5" width="16.5" height="5" rx="2.5" fill="#5B91A3"/>
+  <rect x="1" y="14" width="22" height="5" rx="2.5" fill="#779E94"/>
 </svg>
