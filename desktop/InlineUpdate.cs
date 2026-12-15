@@ -85,15 +85,42 @@ internal sealed class InlineUpdate
         if(p.GetProperty("status").GetString()!="candidate")throw new IOException("更新情報を確認できません。");
         string v=p.GetProperty("version").GetString()!;
         CheckVersion(v);
-        if(approvalKey!=null)
-        {
-            string hash=p.GetProperty("manifest").GetProperty("sha256").GetString()!;
-            byte[] signature=await PreviewApproval.FetchAsync(v,ct);
-            if(!PreviewApproval.Verify(approvalKey,v,hash,signature))
-                throw new IOException("独立した更新承認の署名を確認できません。");
-            approvedVersion=v;approvedDigest=hash;
-        }
+        string hash=p.GetProperty("manifest").GetProperty("sha256").GetString()!;
+        // No-key preview follows KOMU DESK: the explicitly requested check
+        // accepts the fixed GitHub repository's asset digest, not an independent signature.
+        // A registered owner key remains mandatory; never fall back on signature failure.
+        byte[]? signature=approvalKey==null?null:await PreviewApproval.FetchAsync(v,ct);
+        approvedDigest=GitHubPreviewDigest(v,hash,approvalKey,signature);
+        approvedVersion=v;
         return v;
+    }
+    internal static string GitHubPreviewDigest(string version,string hash,string? key,byte[]? signature)
+    {
+        if(!VersionText.IsMatch(version)||!Hex.IsMatch(hash))throw new IOException("GitHubの更新情報が不正です。");
+        if(key!=null&&(signature==null||!PreviewApproval.Verify(key,version,hash,signature)))
+            throw new IOException("独立した更新承認の署名を確認できません。");
+        return hash;
+    }
+    internal static void PreviewPolicySelfTest()
+    {
+        string v="0.6.14",hash=new string('a',64);
+        if(GitHubPreviewDigest(v,hash,null,null)!=hash)throw new InvalidOperationException("GitHub preview digest");
+        using var rsa=RSA.Create(3072);
+        string key=rsa.ExportSubjectPublicKeyInfoPem();
+        byte[] sig=rsa.SignData(PreviewApproval.Message(v,hash),HashAlgorithmName.SHA256,RSASignaturePadding.Pss);
+        if(GitHubPreviewDigest(v,hash,key,sig)!=hash)throw new InvalidOperationException("signed preview digest");
+        void Reject(string version,string digest,string? pem,byte[]? signature)
+        {
+            try{GitHubPreviewDigest(version,digest,pem,signature);}
+            catch(IOException){return;}
+            throw new InvalidOperationException("invalid preview accepted");
+        }
+        Reject("0.6.14",hash,key,null);
+        Reject(v,new string('b',64),key,sig);
+        Reject("0.6.15",hash,key,sig);
+        Reject(v,hash,"invalid key",sig);
+        Reject(v,"invalid",null,null);
+        Reject("v0.6.14",hash,null,null);
     }
     private void CheckVersion(string v)
     {
@@ -105,15 +132,11 @@ internal sealed class InlineUpdate
         Prepared=false;trusted=null;
         if(Directory.Exists(Package)){DesktopArchive.SafeDirectory(Package);Directory.Delete(Package,true);}
     }
-    internal async Task PrepareOnlineAsync(string version,string digest,CancellationToken ct)
+    internal async Task PrepareOnlineAsync(string version,CancellationToken ct)
     {
         CheckVersion(version);
-        if(approvalKey!=null)
-        {
-            if(!IsApproved(version))throw new IOException("新版の承認を確認してください。");
-            digest=approvedDigest!;
-        }
-        if(!Hex.IsMatch(digest))throw new IOException("開発者から取得した照合値を確認してください。");
+        if(!IsApproved(version))throw new IOException("最新版を確認してから取得してください。");
+        string digest=approvedDigest!;
         ClearPackage();
         var p=JsonSerializer.Deserialize<Dictionary<string,JsonElement>>(File.ReadAllText(profile))!;
         p["version"]=JsonSerializer.SerializeToElement(version);
@@ -121,7 +144,8 @@ internal sealed class InlineUpdate
         try
         {
             using var result=await RunAsync(["download","--version",version,"--trusted-manifest-sha256",digest,"--output",Package,"--confirm-network"],ct);
-            if(result.RootElement.GetProperty("status").GetString()!="downloaded-and-checked")throw new IOException("取得に失敗しました。");
+            if(result.RootElement.GetProperty("status").GetString()!="downloaded-and-checked"||
+                result.RootElement.GetProperty("version").GetString()!=version)throw new IOException("取得に失敗しました。");
             await Task.Run(()=>VerifyPrepared(digest),ct);
             ct.ThrowIfCancellationRequested();
         }

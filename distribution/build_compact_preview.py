@@ -1,4 +1,4 @@
-"""Hosted-only build of actual 0.6.12 and acceptance from reviewed 0.6.11 source.
+"""Hosted-only build of actual 0.6.13 and acceptance from reviewed 0.6.12 source.
 No production signature or publication. Reuses exact reviewed AF offline kit.
 """
 import json
@@ -16,7 +16,7 @@ from distribution_evaluation import audit,hosted_gate,run,digest,git
 KIT=ROOT/"af-reviewed-source"
 NOTICE=ROOT/"af-license-record"
 OLD=ROOT/"previous-owner-source"
-OLD_PIN="20ecfc8d68b05b134e90c0c933079a38be052fd1"
+OLD_PIN="7e2d5483aabf64aa45cf97a6c806cb1abb84dc16"
 APP_ID="timeestimatechecker-preview"
 GUID="dd14f6d9-3499-44ca-aa25-3b4169d7d12d"
 
@@ -32,7 +32,7 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     local=Path(os.environ["LOCALAPPDATA"])
     p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
-           installer_guid=GUID,version="0.6.12",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+           installer_guid=GUID,version="0.6.13",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     w.validate_profile(p)
     managed=local/APP_ID/"managed"
     install=local/"Programs"/"TEC custom evaluation install"
@@ -89,7 +89,7 @@ def main():
             pf=work/(profile["version"]+".json")
             pf.write_text(json.dumps(profile),encoding="utf-8")
             return pf,dest/"manifest.json",dest/(APP_ID+"-update.zip")
-        pa=dict(p,version="0.6.11")
+        pa=dict(p,version="0.6.12")
         a=package(pa,temp/"tec-compact-old",OLD/"index.html")
         b=package(p,temp/"tec-compact-new",ROOT/"index.html")
         import zipfile
@@ -143,7 +143,7 @@ def main():
                 code="[Code]\n"
                 assert text.count(code)==1
                 text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
-                if version in ("0.6.11","0.6.12"):
+                if version in ("0.6.12","0.6.13"):
                     # The registry is the authoritative registered install path.
                     # No uninstall, no new directory and no forced process kill.
                     text=text.replace("DisableDirPage=no","DisableDirPage=auto\nUsePreviousAppDir=yes\nUsePreviousTasks=yes")
@@ -211,7 +211,7 @@ def main():
                 time.sleep(1)
             raise RuntimeError("Uninstall not complete")
         install_setup(old,first=True)
-        assert state()["active"]=="0.6.11"
+        assert state()["active"]=="0.6.12"
         assert (install/"AFLauncher.exe").exists()
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\AppFactoryApps\\"+APP_ID) as key:
             assert Path(winreg.QueryValueEx(key,"InstallDir")[0])==install
@@ -229,39 +229,39 @@ def main():
         finally:
             kernel.ReleaseMutex(ctypes.c_void_p(handle))
             kernel.CloseHandle(ctypes.c_void_p(handle))
-        assert state()["active"]=="0.6.11"
+        assert state()["active"]=="0.6.12"
         f1=fixture()
-        run([app("0.6.11"),"--smoke-restart-start",f1],timeout=35)
+        run([app("0.6.12"),"--smoke-restart-start",f1],timeout=35)
         worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
-        assert state()["active"]=="0.6.11" and state()["pending"] is None
+        assert state()["active"]=="0.6.12" and state()["pending"] is None
         install_setup(new)
-        assert state()["active"]=="0.6.12" and state()["previous"]=="0.6.11"
+        assert state()["active"]=="0.6.13" and state()["previous"]=="0.6.12"
         assert (install/"記録フォルダー.lnk").is_file()
         assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
         run([install/"af-preview-feed.exe","--help"],timeout=30)
-        run([app("0.6.12"),"--smoke-restart-finish",f1],timeout=35)
-        run([app("0.6.12"),"--smoke-dual-desktop"],timeout=90)
-        run([app("0.6.12"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        run([app("0.6.13"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.13"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.13"),"--af-update-request-smoke"],expected=44881,timeout=90)
         install_setup(new)
-        assert state()["active"]=="0.6.12"
+        assert state()["active"]=="0.6.13"
         f2=fixture()
-        run([app("0.6.12"),"--smoke-restart-start",f2],timeout=35)
+        run([app("0.6.13"),"--smoke-restart-start",f2],timeout=35)
         worker(install/"app-dist.json","rollback","--confirm")
-        assert state()["active"]=="0.6.11"
-        run([app("0.6.11"),"--smoke-restart-finish",f2],timeout=35)
+        assert state()["active"]=="0.6.12"
+        run([app("0.6.12"),"--smoke-restart-finish",f2],timeout=35)
         assert canary.read_bytes()==b"synthetic-canary"
         uninstall()
-        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.12").is_file()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.13").is_file()
         # Fresh install is a separate disposable hosted case. Only the exact
         # test-created managed namespace is removed, never the app data root.
         assert managed.parent==local/APP_ID and managed.parent.is_dir()
         assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
         shutil.rmtree(managed.parent)
         install_setup(new,first=True)
-        assert state()["active"]=="0.6.12"
+        assert state()["active"]=="0.6.13"
         uninstall()
         assert canary.read_bytes()==b"synthetic-canary"
-        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.12.exe")
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.13.exe")
         shutil.copy2(b[1],deliver/"manifest.json")
         shutil.copy2(b[2],deliver/b[2].name)
         shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
@@ -269,7 +269,7 @@ def main():
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
                   "app_only_notice_files":sorted(app_notice_names),"setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),
-                  "passed":["fresh Setup","0.6.11 rebuilt exact-source Setup to 0.6.12 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
+                  "passed":["fresh Setup","0.6.12 rebuilt exact-source Setup to 0.6.13 bundled upgrade without /DIR, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
                             "paused record compatibility both directions","two actual WebView2 windows, micro alpha/hide/restore and pause/resume icons, floating result, RSA approval rejection, JSON mirror",
                             "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
                   "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
