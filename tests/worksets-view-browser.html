@@ -10,6 +10,11 @@ try{
  check($('ws-count').textContent.includes('0 / 3'),'count');let rows=()=>[...$('ws-items').children];let ids=rows().map(r=>r.dataset.item);check(new Set(ids).size===3,'unique ids');
  rows()[1].querySelector('[data-act=defer]').click();await wait(()=>rows()[1].textContent.includes('保留解除'));rows()[1].querySelector('[data-act=up]').click();await wait(()=>rows()[0].dataset.item===ids[1]);check(rows()[0].querySelector('[data-act=select]')===null,'deferred not selectable');
  rows()[0].querySelector('[data-act=defer]').click();await wait(()=>rows()[0].querySelector('[data-act=select]'));rows()[0].querySelector('[data-act=select]').click();await wait(()=>$('selection').textContent.includes('同名'));check($('ws-count').textContent.includes('0 / 3'),'select never completes');
+ d.querySelector('.ws-head button').click();$('ws-new').click();set('ws-title','保持');set('ws-paste','原案');$('ws-mode-json').click();
+ set('ws-json',JSON.stringify({kind:'tec.work-set',schema_version:1,title:'AI架空',items:[{id:'a',title:'準備',estimate_minutes:0}]}));$('ws-preview').click();check($('ws-confirm').disabled,'invalid AI row blocks confirm');$('ws-edit').click();
+ $('ws-mode-text').click();check($('ws-title').value==='保持'&&$('ws-paste').value==='原案','text draft retained');$('ws-mode-json').click();
+ set('ws-json',JSON.stringify({kind:'tec.work-set',schema_version:1,title:'AI架空',items:[{id:'a',title:'<img src=x onerror=alert(1)>',estimate_minutes:5},{id:'b',title:'確認',estimate_minutes:null}]}));
+ $('ws-preview').click();check(!$('ws-confirm').disabled&&!$('ws-preview-rows').querySelector('img'),'valid JSON literal');check($('ws-preview-rows').children.length===2,'AI rows');$('ws-confirm').click();await wait(()=>$('ws-items'));check($('ws-count').textContent.includes('0 / 2'),'AI import not started');
  await fetch('/__result',{method:'POST',body:'PASS'});
 }catch(e){await fetch('/__result',{method:'POST',body:String(e.stack||e)});}
 </script></html>

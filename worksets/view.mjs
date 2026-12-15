@@ -5,7 +5,8 @@ export function mountWorksets(root,adapter){
  const el=(tag,txt,attrs={})=>{const n=document.createElement(tag);if(txt!==null)n.textContent=txt;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
  const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.onclick=fn;return b;};
  const add=(p,...xs)=>{p.append(...xs);return p;};
- let snapshot,selected=null,preview=null,draft={title:'',paste:'',header:false},screen='list',busy=false,disposed=false;
+ const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:''});
+ let snapshot,selected=null,preview=null,draft=freshDraft(),screen='list',busy=false,disposed=false;
  const status=el('p','',{role:'status',class:'ws-message','aria-live':'polite'});
  const body=el('div',null);
  root.replaceChildren(body,status);
@@ -27,20 +28,41 @@ export function mountWorksets(root,adapter){
   head.append(el('h1',screen==='list'?'作業セット':screen==='import'?'作業を取り込む':screen==='preview'?'取り込み内容の確認':getSet()?.title||'作業セット'));
   body.append(head);
   if(screen==='list'){
-   body.append(button('＋ 作業セットを作る',()=>{draft={title:'',paste:'',header:false};preview=null;show('import')},{class:'ws-primary',id:'ws-new'}));
+   body.append(button('＋ 作業セットを作る',()=>{draft=freshDraft();preview=null;show('import')},{class:'ws-primary',id:'ws-new'}));
    if(!state().sets.length)body.append(el('p','作業を1行ずつ貼り付けて、順番に計測できます。',{class:'ws-muted'}));
    for(const s of state().sets){const summary=W.summarize(state(),snapshot.timer,s.id);
     body.append(button(s.title+'　'+summary.done+'/'+summary.total+'件',()=>{selected=s.id;show('set')},{class:'ws-set','data-set':s.id}));}
   }else if(screen==='import'){
+   body.append(button('文字・Excel',()=>{draft.mode='text';message();render();},{id:'ws-mode-text','aria-pressed':String(draft.mode==='text')}),button('AI用JSON',()=>{draft.mode='json';message();render();},{id:'ws-mode-json','aria-pressed':String(draft.mode==='json')}));
+   if(draft.mode==='json'){
+    const details=el('details',null),prompt=el('textarea',null,{id:'ws-ai-prompt',readonly:'',rows:'7','aria-label':'AIへの依頼文'});prompt.value=W.AI_WORKSET_PROMPT;
+    details.append(el('summary','自分のAIに渡す依頼文'),prompt,button('依頼文を選択',()=>{prompt.focus();prompt.select();},{id:'ws-prompt-select'}),el('p','必要な情報だけを自分でAIへ渡してください。アプリから送信はしません。',{class:'ws-muted'}));
+    const json=el('textarea',null,{id:'ws-json',rows:'8',maxlength:String(W.LIMITS.input),placeholder:'{"kind":"tec.work-set", ...}'});json.value=draft.json;json.oninput=()=>draft.json=json.value;
+    const file=el('input',null,{id:'ws-json-file',type:'file',accept:'.json,application/json'});
+    file.onchange=async()=>{
+     const selectedFile=file.files?.[0],original=draft,originalJson=draft.json;
+     if(!selectedFile)return;
+     try{
+      if(selectedFile.size>W.LIMITS.input)throw Error('JSONは300KB以内で入力してください。');
+      const value=await selectedFile.text();
+      if(disposed||screen!=='import'||draft!==original||draft.mode!=='json'||draft.json!==originalJson||!json.isConnected)return;
+      draft.json=value;json.value=value;message();
+     }catch(e){if(!disposed&&screen==='import'&&draft===original&&json.isConnected)message(e.message);}
+    };
+    body.append(details,labelled('AIから受け取ったJSON',json),labelled('またはJSONファイル',file));
+   }else{
    const title=el('input',null,{id:'ws-title',maxlength:'200',placeholder:'例：文書確認'});title.value=draft.title;title.oninput=()=>draft.title=title.value;
    const paste=el('textarea',null,{id:'ws-paste',rows:'7',maxlength:String(W.LIMITS.input),placeholder:'準備\t5\n確認\t10\n集計'});paste.value=draft.paste;paste.oninput=()=>draft.paste=paste.value;
    const header=el('input',null,{id:'ws-header',type:'checkbox'});header.checked=draft.header;header.onchange=()=>draft.header=header.checked;
    body.append(labelled('セット名',title),labelled('作業名、またはExcelの作業名＋分の2列',paste),add(el('label',null,{class:'ws-check'}),header,el('span','先頭行を見出しとして除外')));
-   body.append(button('内容を確認',()=>{try{preview=W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
+   }
+   body.append(button('内容を確認',()=>{try{preview=draft.mode==='json'?W.parseAiWorkset(draft.json):W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
   }else if(screen==='preview'){
+   const proposedTitle=draft.mode==='json'?preview.title:draft.title.trim();
+   if(draft.mode==='json')body.append(el('p','セット名：'+proposedTitle),el('p','AIの時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
    body.append(el('p',preview.rows.length+'件　見積設定済み '+preview.knownMinutes+'分　未見積 '+preview.unknown+'件'));
    if(preview.errors.length){const errors=el('ul',null,{class:'ws-errors',id:'ws-errors'});for(const e of preview.errors)errors.append(el('li',(e.line?e.line+'行目：':'')+e.message));body.append(errors);}
-   if(!draft.title.trim())body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
+   if(!proposedTitle)body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
    const duplicate=state().sets.some(s=>s.items.length===preview.rows.length&&s.items.every((r,i)=>r.title===preview.rows[i].title&&r.estimateMinutes===preview.rows[i].estimateMinutes));
    if(duplicate)body.append(el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'}));
    const list=el('ol',null,{class:'ws-rows',id:'ws-preview-rows'});
@@ -48,10 +70,10 @@ export function mountWorksets(root,adapter){
    body.append(list,button('修正する',()=>show('import'),{id:'ws-edit'}));
    const confirm=button(duplicate?'別セットとして作成':'この内容で作成',()=>action(async()=>{
     await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
-    if(preview.errors.length||!draft.title.trim())throw Error('取り込み内容を修正してください。');
-    const id=adapter.id();const next=W.createSet(state(),{setId:id,title:draft.title.trim(),rows:preview.rows,itemIds:preview.rows.map(()=>adapter.id()),now:adapter.now()});
+    if(preview.errors.length||!proposedTitle)throw Error('取り込み内容を修正してください。');
+    const id=adapter.id();const next=W.createSet(state(),{setId:id,title:proposedTitle,rows:preview.rows,itemIds:preview.rows.map(()=>adapter.id()),now:adapter.now()});
     await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
-   }),{class:'ws-primary',id:'ws-confirm'});confirm.disabled=busy||!!preview.errors.length||!draft.title.trim();body.append(confirm);
+   }),{class:'ws-primary',id:'ws-confirm'});confirm.disabled=busy||!!preview.errors.length||!proposedTitle;body.append(confirm);
   }else if(screen==='set'){
    const s=getSet();if(!s){screen='list';render();return;}
    const info=W.summarize(state(),snapshot.timer,s.id);
