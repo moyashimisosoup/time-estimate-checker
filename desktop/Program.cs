@@ -739,6 +739,36 @@ internal sealed class TimerWindow : RoundedWindow
             if(!micro||!TopMost||runPlacement?.Mode!="micro")throw new InvalidOperationException("next start did not restore micro");
             await core.ExecuteScriptAsync("document.getElementById('finish').click()");
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===3");
+            await core.ExecuteScriptAsync("document.getElementById('again').click();openWorksets()");
+            await WaitTrue(core,"worksetsOpen && !!document.getElementById('ws-new') && !writerBusy");
+            await core.ExecuteScriptAsync("""
+                document.getElementById('ws-new').click();
+                for(const [id,value] of [['ws-title','synthetic set'],['ws-paste','synthetic first\t5\nsynthetic second\t']]){
+                  const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+                document.getElementById('ws-preview').click();
+                document.getElementById('ws-confirm').click();
+                """);
+            await WaitTrue(core,"!!document.querySelector('#ws-items [data-act=select]') && !writerBusy");
+            await core.ExecuteScriptAsync("document.querySelector('#ws-items [data-act=select]').click()");
+            await WaitTrue(core,"!!worksetDraft && !worksetsOpen && state.active===null && document.getElementById('directValue').value==='5'");
+            await core.ExecuteScriptAsync("document.getElementById('form').requestSubmit()");
+            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic first' && state.active.initialEstimateMs===300000");
+            await WaitTrue(core,"(()=>{const s=JSON.parse(localStorage.getItem(W.KEY));return s.intent===null && s.links.length===1 && s.links[0].recordId===state.active.id;})()");
+            await core.ExecuteScriptAsync("document.getElementById('finish').click()");
+            await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===4");
+            await core.ExecuteScriptAsync("document.getElementById('again').click()");
+            await WaitTrue(core,"worksetsOpen && document.getElementById('ws-count')?.textContent.includes('1 / 2')");
+            await WaitTrue(core,"prepareUpdateBackup().ok===false");
+            await core.ExecuteScriptAsync("document.querySelector('#ws-items [data-act=select]').click()");
+            await WaitTrue(core,"!!worksetDraft && state.active===null && document.getElementById('title').value==='synthetic second' && document.getElementById('directValue').value===''");
+            await core.ExecuteScriptAsync("document.getElementById('form').requestSubmit()");
+            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic second' && state.active.initialEstimateMs===null");
+            await core.ExecuteScriptAsync("document.getElementById('finish').click()");
+            await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===5");
+            await core.ExecuteScriptAsync("document.getElementById('again').click()");
+            await WaitTrue(core,"worksetsOpen && document.getElementById('ws-count')?.textContent.includes('2 / 2')");
+            await WaitTrue(core,"(()=>{const s=JSON.parse(localStorage.getItem(W.KEY));return s.intent===null && s.links.length===2 && new Set(s.links.map(l=>l.recordId)).size===2 && s.links.every(l=>state.records.some(r=>r.id===l.recordId));})()");
             ExitCode=0;Close();
         }
         catch(Exception e){Fail(e.Message);}
