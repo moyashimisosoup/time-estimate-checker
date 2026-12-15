@@ -621,6 +621,7 @@ internal sealed class TimerWindow : RoundedWindow
                 if (shellIcon == null) throw new InvalidOperationException("executable icon missing");
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
+            await OnlineUpdateFlow.SelfTestAsync();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"(()=>{const s=document.getElementById('setup'),b=document.querySelector('#form button[type=submit]').getBoundingClientRect();return getComputedStyle(s).borderTopWidth==='0px'&&getComputedStyle(s).boxShadow==='none'&&b.bottom<=innerHeight&&b.width>0;})()");
@@ -730,13 +731,13 @@ internal sealed class TimerWindow : RoundedWindow
             }
             if(exported==null)throw new IOException("local JSON export failed");
             // Update is an ordinary page in the same analysis form.
-            analysis.ShowUpdates(null,()=>Task.CompletedTask,null);
+            analysis.ShowUpdates(null,()=>Task.FromResult(false),()=>Task.FromResult<string?>(null),null);
             if(analysis.Updates==null||!analysis.Updates.Visible||analysis.View.Visible||Application.OpenForms.Count!=2)
                 throw new InvalidOperationException("inline update introduced a separate window");
             analysis.Updates.ReturnToAnalysis();
             if(analysis.Updates.Visible||!analysis.View.Visible||Application.OpenForms.Count!=2)
                 throw new InvalidOperationException("inline update navigation");
-            analysis.ShowUpdates(null,()=>Task.CompletedTask,null);
+            analysis.ShowUpdates(null,()=>Task.FromResult(false),()=>Task.FromResult<string?>(null),null);
             await analysis.Updates.CancelAndWaitAsync();
             closingAnalysis=true;analysis.Close();
             if(Application.OpenForms.Count!=1)throw new InvalidOperationException("update window remained resident");
@@ -831,25 +832,40 @@ internal sealed class TimerWindow : RoundedWindow
         if(updateBusy||closeCheck||IsDisposed)return;
         if(analysis==null)await OpenAnalysisAsync();
         if(analysis is {IsDisposed:false} a)
-            a.ShowUpdates(inlineUpdate,ApplyInlineUpdateAsync,Environment.GetEnvironmentVariable("TEC_INLINE_UPDATE_RESULT"));
+        {
+            a.ShowUpdates(inlineUpdate,ApplyInlineUpdateAsync,CheckOnlineUpdateReadyAsync,Environment.GetEnvironmentVariable("TEC_INLINE_UPDATE_RESULT"));
+            a.Updates?.StartOnline();
+        }
     }
-    private async Task ApplyInlineUpdateAsync()
+    private async Task<string?> CheckOnlineUpdateReadyAsync()
     {
-        if(updateBusy||closeCheck||IsDisposed||inlineUpdate?.Prepared!=true)return;
+        if(closeCheck||updateBusy||IsDisposed||!ready||analysisOpening)return "現在は更新できません。";
+        var first=await ReadUpdateBackupAsync(view.CoreWebView2);
+        if(first.Backup is null)return first.Reason;
+        if(analysis is {IsDisposed:false} a){
+            var other=await ReadUpdateBackupAsync(a.View.CoreWebView2);
+            if(other.Backup is null)return other.Reason;
+            if(other!=first)return "2つの画面の記録を再確認してください。";
+        }
+        return null;
+    }
+    private async Task<bool> ApplyInlineUpdateAsync()
+    {
+        if(updateBusy||closeCheck||IsDisposed||inlineUpdate?.Prepared!=true)return false;
         updateBusy=true;
         var a=analysis;
         IWin32Window owner=a is {IsDisposed:false}?a:this;
         try
         {
             var first=await ReadUpdateBackupAsync(view.CoreWebView2);
-            if(first.Backup is null){MessageBox.Show(owner,first.Reason,"更新前の確認");return;}
+            if(first.Backup is null){MessageBox.Show(owner,first.Reason,"更新前の確認");return false;}
             if(a is {IsDisposed:false})
             {
                 var other=await ReadUpdateBackupAsync(a.View.CoreWebView2);
                 if(other.Backup is null||other!=first)
-                {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return;}
+                {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return false;}
             }
-            // The user has already selected the explicit restart-and-apply button.
+            // The explicit Update button authorizes this verified restart handoff.
             Enabled=false;if(a is {IsDisposed:false})a.Enabled=false;
             archiveTimer.Stop();
             for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
@@ -873,11 +889,12 @@ internal sealed class TimerWindow : RoundedWindow
             inlineUpdate.RequestApply();
             closingApproved=true;
             if(a is {IsDisposed:false}){closingAnalysis=true;a.Close();}
-            ExitCode=UpdateRequestExit;Close();
+            ExitCode=UpdateRequestExit;Close();return true;
         }
         catch(Exception e)
         {
             if(!IsDisposed){inlineUpdate.ClearRequest();MessageBox.Show(owner,"更新を開始しませんでした。\n"+e.Message,"更新前の確認",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            return false;
         }
         finally
         {
@@ -1100,9 +1117,9 @@ internal sealed class AnalysisWindow : RoundedWindow
 {
     internal WebView2 View { get; }=new();
     internal InlineUpdatePanel? Updates {get;private set;}
-    internal void ShowUpdates(InlineUpdate? controller,Func<Task> apply,string? result)
+    internal void ShowUpdates(InlineUpdate? controller,Func<Task<bool>> apply,Func<Task<string?>> preflight,string? result)
     {
-        if(Updates==null){Updates=new InlineUpdatePanel(controller,apply,()=>{Updates!.Hide();View.Show();},result);AddContent(Updates);}
+        if(Updates==null){Updates=new InlineUpdatePanel(controller,apply,preflight,()=>{Updates!.Hide();View.Show();},result);AddContent(Updates);}
         View.Hide();Updates.Show();Updates.BringToFront();
     }
     internal AnalysisWindow(Action openFolder,Action? update):base("履歴・分析")
@@ -1110,7 +1127,7 @@ internal sealed class AnalysisWindow : RoundedWindow
         ClientSize=new Size(860,700);
         MinimumSize=new Size(340,320);
         AddChrome("記録","自動保存した記録フォルダーを開く",openFolder,"folder");
-        if(update!=null)AddChrome("更新","アプリの更新を開く",update,"update");
+        if(update!=null)AddChrome("更新","最新版に更新して再起動",update,"update");
         AddContent(View);
     }
 }
