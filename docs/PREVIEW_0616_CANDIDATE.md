@@ -1,0 +1,7 @@
+# v0.6.16-preview evaluation candidate
+
+Branch `ops/preview-release-v0.6.16` on F2–F4 / D44 / F1 / one-click update stack. Version 0.6.16 reserved as a candidate only (tag and release not found at preparation). No release authorization, no change to publish allowlist, no public assets, no signing or online trust changes.
+
+Hosted CI only: previous 0.6.13 exact-source legacy recovery lane plus current 0.6.15 exact-source rebuilt fixture (public release source da2d9c962292d8e1ee9b8e541b2bbb470c4ff957). Test wrong hash refusal, app-only update, paused timer compatibility in both directions, high-water, switch-back, unchanged stable launcher until explicit Setup, fresh and repeated Setup, uninstall data retention and existing work-set prepared journal recovery. Validate all three assembly versions and deterministic D44 ICO. Retain exact artifacts and notice inventory only after appropriate tests. Setup is for evaluation, not publication; outstanding broader dependency notice and signing review remains.
+
+Required before publication: completed exact-head CI, immutable artifact digests, license/notice review for intended assets, explicit owner approval for a new version, separate publication operation and independent public retrieval/upgrade. No reuse of old approval. Physical Windows still must check title picker with actual IME, focus indication, drag/resize, compact result, light/dark and 100/125/150% DPI; app-only update cannot refresh existing launcher icons. No work-set Q2–Q4 scope creep.

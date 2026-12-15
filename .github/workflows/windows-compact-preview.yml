@@ -1,15 +1,15 @@
 name: Windows compact desktop installer and update evaluation
 on:
   pull_request:
-    branches: [feature/worksets-q1-backup-w4]
+    branches: [feature/desktop-quiet-f2-f3]
     paths: ['distribution/**','desktop/**','index.html','global.json','tests/distribution_evaluation.py','.github/workflows/windows-compact-preview.yml']
 permissions:
   contents: read
 jobs:
   compact-preview:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/preview-release-v0.6.15'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/preview-release-v0.6.16'
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       TEC_DISTRIBUTION_CI: '1'
     steps:
@@ -38,6 +38,12 @@ jobs:
           ref: 46741922428abd0994905178a24df2cb3c9fa87a
           path: previous-owner-source
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/time-estimate-checker
+          ref: da2d9c962292d8e1ee9b8e541b2bbb470c4ff957
+          path: previous-public-source
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.405'
@@ -46,14 +52,22 @@ jobs:
           python-version: '3.12'
       - name: Verify exact kit and license scope
         run: python tests/distribution_evaluation.py audit
+      - name: Verify adopted D44 ICO matches deterministic source
+        run: python desktop/generate_app_icon.py --check
       - name: Build actual previous and new app
         shell: pwsh
         run: |
           if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
           dotnet publish previous-owner-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.13 -o "$env:RUNNER_TEMP\tec-compact-old"
           if ($LASTEXITCODE -ne 0) { throw "Initial build failed" }
-          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.15 -o "$env:RUNNER_TEMP\tec-compact-new"
+          dotnet publish previous-public-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.15 -o "$env:RUNNER_TEMP\tec-compact-current"
+          if ($LASTEXITCODE -ne 0) { throw "Current public source build failed" }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.16 -o "$env:RUNNER_TEMP\tec-compact-new"
           if ($LASTEXITCODE -ne 0) { throw "New build failed" }
+          foreach ($pair in @(@("tec-compact-old","0.6.13"),@("tec-compact-current","0.6.15"),@("tec-compact-new","0.6.16"))) {
+            $dll = Join-Path (Join-Path $env:RUNNER_TEMP $pair[0]) "TimeEstimateChecker.dll"
+            if ([Reflection.AssemblyName]::GetAssemblyName($dll).Version.ToString(3) -ne $pair[1]) { throw "Assembly version mismatch" }
+          }
       - name: Build reviewed offline worker
         shell: pwsh
         run: |
@@ -77,16 +91,16 @@ jobs:
       - name: Retain notice review (not authorization to publish)
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-0.6.15-release-notice-review
+          name: time-estimate-checker-0.6.16-release-notice-review
           path: ${{ runner.temp }}/tec-release-notice-review/
           if-no-files-found: error
           retention-days: 7
-      - name: Build exact Setup and exercise real v0.6.13 to v0.6.15 upgrade
+      - name: Build exact Setup and exercise 0.6.13 and 0.6.15 source upgrades to 0.6.16
         run: python distribution/build_compact_preview.py
       - name: Retain evaluation Setup and matching upgrade bundle only after success
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-compact-preview-0.6.15
+          name: time-estimate-checker-compact-preview-0.6.16
           path: ${{ runner.temp }}/tec-compact-delivery/
           if-no-files-found: error
           retention-days: 7
