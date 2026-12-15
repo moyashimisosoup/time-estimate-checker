@@ -186,8 +186,9 @@ internal sealed class TimerWindow : RoundedWindow
         }
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(350, 350);
+        ClientSize = new Size(350, UsesLayout?286:350);
         MinimumSize = new Size(310, 260);
+        if(UsesLayout)SetQuietChrome(true);
         AddChrome("分析","履歴・分析を別ウィンドウで開く",()=>_ = OpenAnalysisAsync(),"analysis");
         compactSize=AddChrome("","表示サイズを切り替える（Ctrl+M）",()=>_ = CycleCompactAsync(),"size");
         compactSize.Visible=false;
@@ -242,8 +243,10 @@ internal sealed class TimerWindow : RoundedWindow
             TopMost=mini;
             compactSize.Visible=mini;
             SetGlass(micro);SetAutoHideChrome(mini);
+            SetQuietChrome(true);
+            if(mini)SetChromeDescription(compactSize,micro?"通常に戻す（Ctrl+M）":"さらに小さく（Ctrl+M）");
             MinimumSize=LogicalSize(micro?190:mini?232:310,micro?110:mini?148:260);
-            int w=micro?190:mini?280:350,h=micro?110:mini?184:350;
+            int w=micro?190:mini?280:350,h=micro?110:mini?184:center?286:310;
             if(!center&&position?.Mode==target){w=Math.Clamp(position.Width,micro?190:mini?232:310,1000);h=Math.Clamp(position.Height,micro?110:mini?148:260,1000);}
             ClientSize=LogicalSize(w,h);
             var area=screen.WorkingArea;
@@ -609,6 +612,7 @@ internal sealed class TimerWindow : RoundedWindow
             InlineUpdate.PreviewPolicySelfTest();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
+            await WaitTrue(core,"(()=>{const s=document.getElementById('setup'),b=document.querySelector('#form button[type=submit]').getBoundingClientRect();return getComputedStyle(s).borderTopWidth==='0px'&&getComputedStyle(s).boxShadow==='none'&&b.bottom<=innerHeight&&b.width>0;})()");
             await core.ExecuteScriptAsync("""
                 document.getElementById('title').value='synthetic dual timer';
                 document.getElementById('title').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));

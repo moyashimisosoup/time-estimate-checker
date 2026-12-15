@@ -46,7 +46,7 @@ internal class RoundedWindow : Form
         title.BackColor=Surface;
         controls.BackColor=Surface;
         hints.SetToolTip(title,"ドラッグして移動");
-        revealTimer.Tick+=(_,_)=>RefreshChrome(Bounds.Contains(Cursor.Position)||keyboardReveal);
+        revealTimer.Tick+=(_,_)=>RefreshChrome(Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus);
         FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();};
         title.MouseDown += Drag;
         chrome.MouseDown += Drag;
@@ -120,10 +120,21 @@ internal class RoundedWindow : Form
 
     // In compact mode collapse the actual native bar, not merely its text.
     // Poll screen coordinates: WebView2 child HWNDs do not bubble MouseEnter.
+    private bool quietChrome;
+    protected void SetQuietChrome(bool quiet)
+    {
+        quietChrome=quiet;
+        title.Text=quiet?"":Text;
+        // Keep the dedicated native drag surface; no WebView hit-testing or click-through.
+        if(!glass){chrome.Height=Math.Max(28,(int)Math.Round((quiet?32:36)*DeviceDpi/96d));Padding=new Padding(quiet?3:5);}
+    }
+    protected void SetChromeDescription(Button button,string description)
+    {button.AccessibleName=description;button.AccessibleDescription=description;hints.SetToolTip(button,description);}
     protected void SetAutoHideChrome(bool compact)
     {
         autoHide=compact;keyboardReveal=false;
         title.Visible=!compact;
+        if(quietChrome)title.Text="";
         foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseCompact(compact);
         if(compact){RefreshChrome(Bounds.Contains(Cursor.Position));revealTimer.Start();}
         else{revealTimer.Stop();RefreshChrome(true);}
@@ -133,8 +144,8 @@ internal class RoundedWindow : Form
     protected void SetGlass(bool enabled)
     {
         glass=enabled;
-        Padding=new Padding(enabled?1:5);
-        chrome.Height=Math.Max(24,(int)Math.Round((enabled?28:36)*DeviceDpi/96d));
+        Padding=new Padding(enabled?1:quietChrome?3:5);
+        chrome.Height=Math.Max(24,(int)Math.Round((enabled?28:quietChrome?32:36)*DeviceDpi/96d));
         foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseGlass(enabled);
         RefreshChrome(!autoHide||Bounds.Contains(Cursor.Position)||keyboardReveal);
     }
