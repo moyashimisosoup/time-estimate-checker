@@ -123,6 +123,8 @@ internal sealed class TimerWindow : RoundedWindow
     private CoreWebView2Environment? environment;
     private AnalysisWindow? analysis;
     private InlineUpdate? inlineUpdate;
+    private readonly Icon? appIcon;
+    private readonly NotifyIcon? trayIcon;
     private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
@@ -155,6 +157,23 @@ internal sealed class TimerWindow : RoundedWindow
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         Text = "時間の見積もりの甘さチェッカー";
+        // The same original multi-size icon is embedded in the EXE and the live tray.
+        // The notification icon does not introduce background/close-to-tray behavior.
+        using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
+        using (var icon = new Icon(stream, SystemInformation.SmallIconSize))
+            appIcon = (Icon)icon.Clone();
+        Icon = appIcon;
+        ShowIcon = true;
+        if (!smoke || mode == "--smoke-dual-desktop")
+        {
+            trayIcon = new NotifyIcon { Icon = appIcon, Text = "時間の見積もりの甘さチェッカー" };
+            trayIcon.MouseClick += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left || IsDisposed || !Enabled) return;
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+            };
+        }
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(350, 350);
@@ -168,9 +187,17 @@ internal sealed class TimerWindow : RoundedWindow
         Shown += async (_, _) =>
         {
             if (smoke) { if(mode=="--smoke-dual-desktop")smokeDeadline.Interval=45000; smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
+            if (trayIcon != null) trayIcon.Visible = true;
             await InitializeAsync();
         };
         FormClosed += (_, _) => {archiveTimer.Dispose();smokeDeadline.Dispose();if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}};
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); }
+        base.Dispose(disposing);
+        if (disposing) appIcon?.Dispose();
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
@@ -497,6 +524,10 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            if (appIcon == null || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
+                throw new InvalidOperationException("custom tray icon not initialized");
+            using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+                if (shellIcon == null) throw new InvalidOperationException("executable icon missing");
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
