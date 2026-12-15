@@ -15,8 +15,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         string mode = args.Length == 0 ? "" : args[0];
-        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish" or "--af-update-request-smoke" or "--smoke-dual-desktop";
-        bool restart = mode is "--smoke-restart-start" or "--smoke-restart-finish";
+        bool smoke = mode is "--smoke-test" or "--af-update-smoke" or "--smoke-restart-start" or "--smoke-restart-finish" or "--af-update-request-smoke" or "--smoke-dual-desktop" or "--smoke-worksets-start" or "--smoke-worksets-verify";
+        bool restart = mode is "--smoke-restart-start" or "--smoke-restart-finish" or "--smoke-worksets-start" or "--smoke-worksets-verify";
         if (args.Length != (restart ? 2 : smoke ? 1 : 0)) return 2;
         if (mode == "--af-update-smoke" && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AF_WINDOWS_SMOKE_DATA_ROOT"))) return 2;
         string sid = WindowsIdentity.GetCurrent().User?.Value ?? "unknown";
@@ -125,6 +125,7 @@ internal sealed class TimerWindow : RoundedWindow
     private bool ready;
     private bool updateBusy;
     private readonly DesktopArchive archive;
+    private readonly WorksetsArchive worksetsArchive;
     private readonly System.Windows.Forms.Timer archiveTimer = new() { Interval = 1500 };
     private bool archiveBusy, closingApproved, closingAnalysis, analysisOpening, closeCheck;
     private CoreWebView2Environment? environment;
@@ -133,7 +134,7 @@ internal sealed class TimerWindow : RoundedWindow
     private readonly Icon? appIcon;
     private readonly NotifyIcon? trayIcon;
     private bool iconDisposed;
-    private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
+    private bool DualMode => !smoke || mode is "--smoke-dual-desktop" or "--smoke-worksets-start" or "--smoke-worksets-verify";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
     // offline fixture and ordinary portable builds. This is a UI eligibility
@@ -160,6 +161,7 @@ internal sealed class TimerWindow : RoundedWindow
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
+        worksetsArchive=new WorksetsArchive(root);
         placementStore=new PlacementStore(root);
         inlineUpdate = smokeMode.Length==0&&IsManagedEvaluationPayload()?InlineUpdate.TryCreate():null;
         mode = smokeMode;
@@ -199,7 +201,7 @@ internal sealed class TimerWindow : RoundedWindow
         FormClosing += CheckCloseAsync;
         Shown += async (_, _) =>
         {
-            if (smoke) { if(mode=="--smoke-dual-desktop")smokeDeadline.Interval=45000; smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
+            if (smoke) { if(DualMode)smokeDeadline.Interval=60000; smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
             if (trayIcon != null) trayIcon.Visible = true;
             await InitializeAsync();
         };
@@ -452,6 +454,8 @@ internal sealed class TimerWindow : RoundedWindow
                     else if(mode=="--smoke-restart-finish")await RestartFinishAsync(core);
                     else if(mode=="--af-update-request-smoke")await UpdateRequestSmokeAsync(core);
                     else if(mode=="--smoke-dual-desktop")await DualSmokeAsync(core);
+                    else if(mode=="--smoke-worksets-start")await WorksetsRestartStartAsync(core);
+                    else if(mode=="--smoke-worksets-verify")await WorksetsRestartVerifyAsync(core);
                     else await SmokeAsync(core);
                 }
                 else
@@ -552,6 +556,9 @@ internal sealed class TimerWindow : RoundedWindow
                 if(archive.HasExisting)throw new IOException("元の記録領域が空のため、既存のJSONは上書きしません。");
             }
             else archive.Save(value.GetProperty("text").GetString()??throw new IOException("記録がありません。"));
+            if(value.TryGetProperty("worksetsBackup",out var ws)&&ws.ValueKind==JsonValueKind.String)
+                worksetsArchive.Save(ws.GetString()!);
+            else if(worksetsArchive.HasExisting)throw new IOException("作業セットの元データが見つかりません。バックアップは保持します。");
             if(!smoke)await ArchiveStatusAsync("");
             return true;
         }
@@ -768,6 +775,21 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===5");
             await core.ExecuteScriptAsync("document.getElementById('again').click()");
             await WaitTrue(core,"worksetsOpen && document.getElementById('ws-count')?.textContent.includes('2 / 2')");
+            await core.ExecuteScriptAsync("document.getElementById('worksetsClose').click()");
+            await WaitTrue(core,"!writerBusy && !worksetsOpen && prepareUpdateBackup().ok===true && !!prepareUpdateBackup().worksetsBackup");
+            if(!await AutoArchiveAsync())throw new IOException("worksets backup failed");
+            var snapshot=await ReadUpdateBackupAsync(core);
+            if(snapshot.Backup==null||snapshot.WorksetsBackup==null||File.ReadAllText(worksetsArchive.CurrentPath)!=snapshot.WorksetsBackup)
+                throw new IOException("worksets backup mismatch");
+            using(var ws=JsonDocument.Parse(snapshot.WorksetsBackup))
+                if(ws.RootElement.GetProperty("worksets").GetProperty("links").GetArrayLength()!=2||
+                   ws.RootElement.GetProperty("timer").GetProperty("records").GetArrayLength()!=5)
+                    throw new IOException("worksets backup contents");
+            await OpenAnalysisAsync();
+            if(analysis==null)throw new IOException("analysis unavailable");
+            await WaitTrue(analysis.View.CoreWebView2,"prepareUpdateBackup().ok===true");
+            if(await ReadUpdateBackupAsync(analysis.View.CoreWebView2)!=snapshot)throw new IOException("paired snapshot mismatch");
+            closingAnalysis=true;analysis.Close();
             await WaitTrue(core,"(()=>{const s=JSON.parse(localStorage.getItem(W.KEY));return s.intent===null && s.links.length===2 && new Set(s.links.map(l=>l.recordId)).size===2 && s.links.every(l=>state.records.some(r=>r.id===l.recordId));})()");
             ExitCode=0;Close();
         }
@@ -781,13 +803,13 @@ internal sealed class TimerWindow : RoundedWindow
         Close();
     }
 
-    private async Task<(string? Backup, string Reason)> ReadUpdateBackupAsync(CoreWebView2 core)
+    private async Task<(string? Backup, string Reason, string? WorksetsBackup)> ReadUpdateBackupAsync(CoreWebView2 core)
     {
         using var result = JsonDocument.Parse(await core.ExecuteScriptAsync("prepareUpdateBackup()"));
         var value = result.RootElement;
         if (value.GetProperty("ok").GetBoolean())
-            return (value.GetProperty("backup").GetString(), "");
-        return (null, value.GetProperty("reason").GetString() ?? "保存状態を確認してください。");
+            return (value.GetProperty("backup").GetString(), "",value.TryGetProperty("worksetsBackup",out var ws)&&ws.ValueKind==JsonValueKind.String?ws.GetString():null);
+        return (null, value.GetProperty("reason").GetString() ?? "保存状態を確認してください。",null);
     }
 
     private static void WriteNewBackup(string path, string content)
@@ -824,7 +846,7 @@ internal sealed class TimerWindow : RoundedWindow
             if(a is {IsDisposed:false})
             {
                 var other=await ReadUpdateBackupAsync(a.View.CoreWebView2);
-                if(other.Backup is null||other.Backup!=first.Backup)
+                if(other.Backup is null||other!=first)
                 {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return;}
             }
             // The user has already selected the explicit restart-and-apply button.
@@ -832,16 +854,21 @@ internal sealed class TimerWindow : RoundedWindow
             archiveTimer.Stop();
             for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
             var current=await ReadUpdateBackupAsync(view.CoreWebView2);
-            if(current.Backup!=first.Backup)throw new IOException("記録が変わりました。再確認してください。");
-            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+            if(current!=first)throw new IOException("記録が変わりました。再確認してください。");
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2))!=first)
                 throw new IOException("分析画面の記録が変わりました。");
             string folder=Path.Combine(dataRoot,"backups");
             DesktopArchive.SafeDirectory(folder);
             string file=Path.Combine(folder,"before-update-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".json");
             WriteNewBackup(file,first.Backup);
-            if(!await AutoArchiveAsync(true)||(await ReadUpdateBackupAsync(view.CoreWebView2)).Backup!=first.Backup)
+            if(first.WorksetsBackup!=null){
+                WorksetsArchive.Validate(first.WorksetsBackup);
+                WriteNewBackup(Path.ChangeExtension(file,"worksets.json"),first.WorksetsBackup);
+            }
+            else if(worksetsArchive.HasExisting)throw new IOException("作業セットの元データを復旧してから更新してください。");
+            if(!await AutoArchiveAsync(true)||(await ReadUpdateBackupAsync(view.CoreWebView2))!=first)
                 throw new IOException("バックアップの再確認に失敗しました。");
-            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2))!=first)
                 throw new IOException("分析画面の記録が変わりました。");
             inlineUpdate.RequestApply();
             closingApproved=true;
@@ -902,6 +929,74 @@ internal sealed class TimerWindow : RoundedWindow
             Close();
         }
         catch (Exception e) { Fail(e.Message); }
+    }
+
+    private static async Task WorksetWait(CoreWebView2 core,string js)
+    {
+        for(int i=0;i<100;i++){if(await core.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
+        throw new InvalidOperationException("worksets restart assertion: "+js);
+    }
+
+    private async Task WorksetsRestartStartAsync(CoreWebView2 core)
+    {
+        try{
+            // This path is only reachable with a validated temporary restart profile.
+            // Emulate a successful timer write followed by a failed sidecar link write.
+            await WorksetWait(core,"!writerBusy && worksetsEnabled && raw===null && localStorage.getItem(W.KEY)===null");
+            await core.ExecuteScriptAsync("""
+                withWriter(()=>{
+                    const now=Date.now(),s=W.createSet(W.empty(),{setId:'fixture-set',title:'synthetic rollback set',rows:[{title:'synthetic restart',estimateMinutes:5}],itemIds:['fixture-item'],now});
+                    const sRaw=writeWorksets(null,s),id='fixture-record';
+                    const request={setId:'fixture-set',itemId:'fixture-item',recordId:id,operationId:'fixture-op',startedAt:now,adoptedEstimateMs:300000,expectedRevision:s.revision};
+                    const prepared=W.prepare(s,state,request);
+                    writeWorksets(sRaw,prepared);
+                    const active=C.start(id,'synthetic restart',300000,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());
+                    if(!save({...state,active}))throw Error('fixture timer write');
+                    render();
+                });
+                """);
+            await WorksetWait(core,"!writerBusy && state.active?.id==='fixture-record' && JSON.parse(localStorage.getItem(W.KEY)).intent!==null");
+            await core.ExecuteScriptAsync("document.getElementById('pause').click()");
+            await WorksetWait(core,"!writerBusy && state.active?.status==='paused' && state.active.events.length===2");
+            if(!await AutoArchiveAsync())throw new IOException("fixture backup failed");
+            using(var saved=JsonDocument.Parse(File.ReadAllText(worksetsArchive.CurrentPath)))
+                if(saved.RootElement.GetProperty("worksets").GetProperty("intent").ValueKind!=JsonValueKind.Object)
+                    throw new IOException("prepared journal missing");
+            await Task.Delay(1200);
+            ExitCode=0;Close();
+        }catch(Exception e){Fail(e.Message);}
+    }
+
+    private async Task WorksetsRestartVerifyAsync(CoreWebView2 core)
+    {
+        try{
+            // Older executable completed the linked timer without knowing about the sidecar.
+            // New startup must reconcile the prepared journal using the existing record ID.
+            await WorksetWait(core,"!writerBusy && state.active===null && state.records.length===1 && state.records[0].id==='fixture-record' && JSON.parse(localStorage.getItem(W.KEY)).intent===null && JSON.parse(localStorage.getItem(W.KEY)).links.length===1");
+            await WorksetWait(core,"W.summarize(JSON.parse(localStorage.getItem(W.KEY)),state,'fixture-set').done===1");
+            using(var old=JsonDocument.Parse(File.ReadAllText(worksetsArchive.CurrentPath)))
+                if(old.RootElement.GetProperty("worksets").GetProperty("intent").ValueKind!=JsonValueKind.Object)throw new IOException("old backup changed by rollback");
+            if(!await AutoArchiveAsync())throw new IOException("recovered backup failed");
+            var snapshot=await ReadUpdateBackupAsync(core);
+            if(snapshot.Backup==null||snapshot.WorksetsBackup==null||File.ReadAllText(worksetsArchive.CurrentPath)!=snapshot.WorksetsBackup)
+                throw new IOException("recovered bundle mismatch");
+            // Test missing-sidecar restore through the real preview/confirm UI, using
+            // synthetic data in this disposable profile only. Preserve timer raw exactly.
+            await core.ExecuteScriptAsync("window.fixtureTimerRaw=localStorage.getItem(key);withWriter(()=>localStorage.removeItem(W.KEY))");
+            await WorksetWait(core,"!writerBusy && localStorage.getItem(W.KEY)===null");
+            if(await AutoArchiveAsync())throw new IOException("missing sidecar must not replace backup");
+            if(File.ReadAllText(worksetsArchive.CurrentPath)!=snapshot.WorksetsBackup)throw new IOException("backup overwritten");
+            await core.ExecuteScriptAsync("openWorksets()");
+            await WorksetWait(core,"worksetsOpen && !!document.getElementById('ws-new')");
+            await core.ExecuteScriptAsync("(()=>{const d=new DataTransfer();d.items.add(new File(["+JsonSerializer.Serialize(snapshot.WorksetsBackup)+"],'worksets.local.json',{type:'application/json'}));const input=document.getElementById('wsRestoreFile');document.getElementById('wsRecovery').open=true;input.files=d.files;input.dispatchEvent(new Event('change'));document.getElementById('wsRestorePreview').click();})()");
+            await WorksetWait(core,"!!wsRestorePlan && !document.getElementById('wsRestoreApply').disabled && localStorage.getItem(W.KEY)===null");
+            await core.ExecuteScriptAsync("document.getElementById('wsRestoreApply').click()");
+            await WorksetWait(core,"!writerBusy && wsRestorePlan===null && !!localStorage.getItem(W.KEY) && localStorage.getItem(key)===window.fixtureTimerRaw && W.summarize(JSON.parse(localStorage.getItem(W.KEY)),state,'fixture-set').done===1");
+            await core.ExecuteScriptAsync("document.getElementById('worksetsClose').click()");
+            await WorksetWait(core,"!worksetsOpen && prepareUpdateBackup().ok===true");
+            if(!await AutoArchiveAsync()||await ReadUpdateBackupAsync(core)!=snapshot)throw new IOException("restored backup differs");
+            ExitCode=0;Close();
+        }catch(Exception e){Fail(e.Message);}
     }
 
     private async Task RestartStartAsync(CoreWebView2 core)

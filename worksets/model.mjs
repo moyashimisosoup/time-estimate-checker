@@ -126,3 +126,32 @@ export function startTransaction({read,writeSet,writeTimer,makeTimer,expectedSet
   writeSet(JSON.stringify(linked.state));return {kind:"started"};
  }catch(error){return {kind:"started-link-pending",error};}
 }
+
+// Local backup only: never use this envelope for existing transfer or AI exports.
+export const BACKUP_KIND="tec.worksets.local-backup";
+export function checkLinks(s,timer,{finishedOnly=false}={}){
+ validate(s);
+ if(!obj(timer)||timer.schema_version!==1||!Array.isArray(timer.records)||!("active" in timer))fail("計測記録を確認してください。");
+ if(s.intent)fail("開始予約が未解決です。");
+ for(const l of s.links){const v=observe(l,timer);if(!(finishedOnly?["done"]:["running","paused","done"]).includes(v))fail("対応する計測記録が一致しません。");}
+ return true;
+}
+export function makeBackup(s,timer){
+ validate(s);
+ if(!obj(timer)||timer.schema_version!==1||!Array.isArray(timer.records)||!("active" in timer)||!Array.isArray(timer.predictionTrials))fail("計測記録を確認してください。");
+ const value={kind:BACKUP_KIND,schema_version:1,timer,worksets:s};
+ if(new TextEncoder().encode(JSON.stringify(value)).length>12*1024*1024)fail("作業セットバックアップが大きすぎます。");
+ return value;
+}
+// Restore only a missing sidecar. Timer data are never changed by this operation.
+// The caller must validate timer payloads with the existing timer core.
+export function restoreSidecar(bundle,existing,timer){
+ if(!exact(bundle,["kind","schema_version","timer","worksets"])||bundle.kind!==BACKUP_KIND||bundle.schema_version!==1)fail("作業セット用バックアップではありません。");
+ if(existing!==null)fail("既存の作業セットを上書きできません。");
+ if(timer.active!==null||bundle.timer?.active!==null)fail("計測完了後のバックアップを選んでください。");
+ const s=validate(bundle.worksets);
+ checkLinks(s,bundle.timer,{finishedOnly:true});checkLinks(s,timer,{finishedOnly:true});
+ // The older timer archive may contain extra records; identity/start/estimate of
+ // every linked completed record must match in both copies.
+ return copy(s);
+}

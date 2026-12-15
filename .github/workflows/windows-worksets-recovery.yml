@@ -1,0 +1,52 @@
+name: Windows work-set rollback and recovery evaluation
+on:
+  pull_request:
+    paths: ['desktop/**','index.html','worksets/**','.github/workflows/windows-worksets-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/time-estimate-checker
+          ref: 46741922428abd0994905178a24df2cb3c9fa87a
+          path: previous-release-source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build candidate and pinned v0.6.13 release source
+        shell: pwsh
+        run: |
+          if ((dotnet --version).Trim() -ne '10.0.405') { throw 'SDK mismatch' }
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-worksets-new"
+          if ($LASTEXITCODE -ne 0) { throw 'candidate build failed' }
+          dotnet publish previous-release-source/desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\tec-worksets-old"
+          if ($LASTEXITCODE -ne 0) { throw 'old build failed' }
+      - name: Exercise journal recovery across new-old-new actual executables
+        shell: pwsh
+        run: |
+          $new = "$env:RUNNER_TEMP\tec-worksets-new\TimeEstimateChecker.exe"
+          $old = "$env:RUNNER_TEMP\tec-worksets-old\TimeEstimateChecker.exe"
+          $root = Join-Path ([IO.Path]::GetTempPath()) ("TimeEstimateChecker-restart-" + [Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          function Run-Fixture($exe,$mode) {
+            $p = Start-Process -FilePath $exe -ArgumentList @($mode, ('"' + $root + '"')) -PassThru
+            if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+            if ($p.ExitCode -ne 0) { throw "$mode exit $($p.ExitCode)" }
+          }
+          try {
+            Run-Fixture $new '--smoke-worksets-start'
+            Run-Fixture $old '--smoke-restart-finish'
+            Run-Fixture $new '--smoke-worksets-verify'
+            Write-Host 'Prepared link survived old executable completion; new executable recovered it and verified missing-sidecar restore.'
+          } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+          }
