@@ -250,7 +250,8 @@ body.desktop-timer.micro #result #again{position:fixed;right:4px;bottom:4px;widt
 /* Desktop timer is a control surface, not a document. Keep text editing and analysis copying available. */
 body.desktop-timer,body.desktop-timer *{-webkit-user-select:none;user-select:none}
 body.desktop-timer :is(input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"]){-webkit-user-select:text;user-select:text}
-body.desktop-timer #historyPanel,body.desktop-timer #historyPanel *{-webkit-user-select:auto;user-select:auto}
+body.desktop-timer #historyPanel,body.desktop-timer #historyPanel *{-webkit-user-select:text;user-select:text}
+body.desktop-timer #historyPanel button,body.desktop-timer #historyPanel button *{-webkit-user-select:none;user-select:none}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
