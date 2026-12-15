@@ -1,0 +1,25 @@
+name: Preview release preparation checks
+on:
+  pull_request:
+    branches: [evaluation/windows-glass-auto-update]
+    paths: ['distribution/Publish-Preview0612FromCI.ps1','tests/preview_release_operation.ps1','.github/workflows/preview-release-operation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/preview-release-v0.6.12'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse publisher and test refusal and asset verification boundaries
+        shell: pwsh
+        run: ./tests/preview_release_operation.ps1
+      - name: Exercise actual read-only download and verification of fixed candidate
+        shell: pwsh
+        run: ./distribution/Publish-Preview0612FromCI.ps1

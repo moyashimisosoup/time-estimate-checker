@@ -38,3 +38,8 @@ M1時点：単一HTMLの試作品・合成テストをPR #1でmain統合。PR CI
 2026-12-11 05:20 JST（Pages記録）：並行PR #18の週別・前後・同名比較、中断分析、予測比較をmain f06fd4ca985905de363ae5186b1fe162a63d8f5fへ統合、v0.6公開を確認。重複PR #19の取込実操作試験失敗を踏まえ、独自部分をPR #20へ再構成し#19閉鎖。v0.6.1で実績/見積分布、長さ区分優先補正の過去検証、storage通知の現値確認・取込失敗表示、実Chrome検査。PR Web CI 48637903582（単体49件、実Chrome3種成功）、Windows CI 48637903621、配布評価CI 48637903562成功。main 1cc8b49d0ee95c0682b796b40294a8940e1dca2e、gh-pages 17bcc1af95ae5b002fe2e3078df7aaa81a351a9bのHTML一致、Pages 48638611412成功・新版文言取得確認。統合後CI 48638583838 completed/success、48638583795 completed/success、48638583893 completed/success。物理端末・外部AI回答品質は未検収。保存v1/初期3要素不変、正式署名・配布・本番同期、数量/気象・予測採用履歴は未完。
 
 2026-12-11：PR #21でv0.6.2根拠付き改善ヒントと任意の前向き予測評価を実装。独立sidecarに開始時のモデル・母数・元見積・P50/P80を固定、元見積を変えず開始。ID/開始時刻/見積一致の完了・訂正なし記録を評価。PR Web CI 48661549073（単体52件、実Chrome3種成功）、Windows CI 48661548953、配布評価CI 48661548933成功。main d21ad87ceae9b4f499178fb5502b7bab01fee0ba、gh-pages 91fb267899aa4fc23b4959d61715a8feab941d6d のHTML一致、Pages配信成功・新版の改善ヒント/予測評価見出し取得確認。main/Pages CI 48662188173 completed/success、48662188166 completed/success、48662188254 completed/success（2026-12-11 07:28:43 JST、GitHub Actions更新時刻）、48662270886 completed/success。v1タイマー・通常開始・初期3要素は不変。sidecarは二キー原子性なし、専用JSON出力のみ、再取込/同期/AI出力未対応。物理実機・正式署名/配布・本番同期・数量/気象は未完。
+
+## 次期作業の保全（2026-12-15）
+
+- 優先ゲート：既存Windows版のGitHub直接取得によるオンライン更新。固定v0.6.12の検収・発行手順は[ONLINE_UPDATE_OPERATION.md](ONLINE_UPDATE_OPERATION.md)。インストーラーや手動ダウンロードを通常更新に使わない。実機成功までは次期機能の実装を保留。
+- 次期Q1〜Q4の[作業セット設計正本](TIMER_AND_WORK_SETS.md#b-作業セット提案まだ未実装)を維持。Q1：一覧貼付・任意順実行・進捗保存。Q2：共通JSON・AI Bridge。Q3：過去実績・作業量による推定。Q4：必要に応じて分野別adapter。単発タイマーの初期3要素維持。実データの外部送信や専用連携は別承認。
