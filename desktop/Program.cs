@@ -123,6 +123,9 @@ internal sealed class TimerWindow : RoundedWindow
     private CoreWebView2Environment? environment;
     private AnalysisWindow? analysis;
     private InlineUpdate? inlineUpdate;
+    private readonly Icon? appIcon;
+    private readonly NotifyIcon? trayIcon;
+    private bool iconDisposed;
     private bool DualMode => !smoke || mode == "--smoke-dual-desktop";
     private const int UpdateRequestExit = 0xAF51;
     // The new AF fixed-controller evaluation namespace is distinct from the old
@@ -155,6 +158,23 @@ internal sealed class TimerWindow : RoundedWindow
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         Text = "時間の見積もりの甘さチェッカー";
+        // The same original multi-size icon is embedded in the EXE and the live tray.
+        // The notification icon does not introduce background/close-to-tray behavior.
+        using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
+        using (var icon = new Icon(stream, SystemInformation.SmallIconSize))
+            appIcon = (Icon)icon.Clone();
+        Icon = appIcon;
+        ShowIcon = true;
+        if (!smoke || mode == "--smoke-dual-desktop")
+        {
+            trayIcon = new NotifyIcon { Icon = appIcon, Text = "時間の見積もりの甘さチェッカー" };
+            trayIcon.MouseClick += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left || IsDisposed || !Enabled) return;
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+            };
+        }
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(350, 350);
@@ -168,9 +188,18 @@ internal sealed class TimerWindow : RoundedWindow
         Shown += async (_, _) =>
         {
             if (smoke) { if(mode=="--smoke-dual-desktop")smokeDeadline.Interval=45000; smokeDeadline.Tick += (_, _) => Fail("smoke timeout"); smokeDeadline.Start(); }
+            if (trayIcon != null) trayIcon.Visible = true;
             await InitializeAsync();
         };
         FormClosed += (_, _) => {archiveTimer.Dispose();smokeDeadline.Dispose();if(analysis is {IsDisposed:false}){closingAnalysis=true;analysis.Close();}};
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        bool releaseIcon = disposing && !iconDisposed;
+        if (releaseIcon) { iconDisposed = true; trayIcon?.Dispose(); }
+        base.Dispose(disposing);
+        if (releaseIcon) appIcon?.Dispose();
     }
 
     private bool IsPage(string? url) => string.Equals(url, Page, StringComparison.Ordinal);
@@ -497,6 +526,10 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            if (appIcon == null || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
+                throw new InvalidOperationException("custom tray icon not initialized");
+            using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+                if (shellIcon == null) throw new InvalidOperationException("executable icon missing");
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
@@ -511,6 +544,10 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
+            // Verify the actual embedded Chromium CSS in each timer mode without
+            // interfering with the existing keyboard/pointer handlers.
+            await WaitTrue(core,"(()=>{const b=document.body, before=b.className;try{return ['','mini','mini micro'].every(mode=>{b.className='desktop-shell desktop-timer '+mode;return ['clock','timerLabel','bar','pause','finish','summary','again'].every(id=>getComputedStyle(document.getElementById(id)).userSelect==='none')&&getComputedStyle(document.getElementById('title')).userSelect==='text'&&getComputedStyle(document.getElementById('quickMinutes')).userSelect==='text';});}finally{b.className=before;}})()");
+
             await core.ExecuteScriptAsync("window.tecModeTestRaw=localStorage.getItem(key);document.getElementById('clock').click()");
             await WaitTrue(core,"timerMode==='down' && localStorage.getItem(timerModeKey)==='down' && document.getElementById('timerLabel').textContent==='残り時間' && localStorage.getItem(key)===window.tecModeTestRaw");
             await core.ExecuteScriptAsync("document.getElementById('clock').click()");
@@ -523,6 +560,7 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null||!analysis.HasUnifiedChrome)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
             await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
+            await WaitTrue(second,"getComputedStyle(document.getElementById('analysisHeading')).userSelect!=='none'");
             await WaitTrue(second,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"!document.getElementById('running').hidden && document.getElementById('historyPanel').hidden");
             await second.ExecuteScriptAsync("document.getElementById('retroToggle').click();document.getElementById('retroTitle').value='synthetic dual retro';document.getElementById('retroSave').click();");

@@ -247,6 +247,11 @@ body.desktop-timer.micro #result .result-status small,body.desktop-timer.micro #
 body.desktop-timer.micro #result .time-budget{width:calc(100% - 32px);margin:3px 0 0}
 body.desktop-timer.micro #result #again{position:fixed;right:4px;bottom:4px;width:27px;height:27px;min-height:27px;padding:0;margin:0}
 @media(prefers-reduced-motion:no-preference){.time-budget-track .budget-within,.time-budget-track .budget-excess,.time-budget-track .budget-marker{transition:width .2s linear,left .2s linear}}
+/* Desktop timer is a control surface, not a document. Keep text editing and analysis copying available. */
+body.desktop-timer,body.desktop-timer *{-webkit-user-select:none;user-select:none}
+body.desktop-timer :is(input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"]){-webkit-user-select:text;user-select:text}
+body.desktop-timer #historyPanel,body.desktop-timer #historyPanel *{-webkit-user-select:text;user-select:text}
+body.desktop-timer #historyPanel button,body.desktop-timer #historyPanel button *{-webkit-user-select:none;user-select:none}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
