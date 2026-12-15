@@ -181,3 +181,38 @@ export function parseAiWorkset(input){
  }
  return {title:v.title.trim(),rows,errors,knownMinutes:rows.reduce((sum,r)=>sum+(r.estimateMinutes??0),0),unknown:rows.filter(r=>r.estimateMinutes===null).length};
 }
+
+// Q3: reuse the supplied existing predictor; do not silently substitute the global pool.
+// Only not-started, non-deferred items contribute. The sum is a scenario, not a calibrated interval.
+export function forecastWorkset(s,timer,setId,predict){
+ const info=summarize(s,timer,setId),rows=[];
+ const out={rows,corrected:0,manual:0,unknown:0,excluded:0,baselineMs:0,correctedMs:0,manualMs:0,scenarioMs:null};
+ for(const item of info.rows){
+  if(item.status!=="pending"){if(item.status!=="done")out.excluded++;continue;}
+  const base=item.estimateMinutes===null?null:item.estimateMinutes*60000;
+  if(base===null){out.unknown++;rows.push({id:item.id,kind:"unknown",baseMs:null,ms:null,n:0});continue;}
+  out.baselineMs+=base;
+  const p=typeof predict==="function"?predict(item.title,base):null;
+  if(p?.scope==="task"&&Number.isInteger(p.n)&&p.n>=5&&Number.isFinite(p.p50)&&p.p50>0&&p.p50<=LIMITS.minutes*60000*100){
+   out.corrected++;out.correctedMs+=p.p50;rows.push({id:item.id,kind:"history",baseMs:base,ms:p.p50,n:p.n});
+  }else{out.manual++;out.manualMs+=base;rows.push({id:item.id,kind:"plan",baseMs:base,ms:base,n:0});}
+ }
+ if(out.unknown===0&&out.excluded===0)out.scenarioMs=out.correctedMs+out.manualMs;
+ return out;
+}
+// Q4: export a reusable plan only; never carry record IDs, status, measured values or reservations.
+export function templateWorkset(s,setId){
+ validate(s);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
+ const data={kind:"tec.work-set",schema_version:1,title:set.title,items:set.items.map((item,i)=>({id:"t"+(i+1),title:item.title,estimate_minutes:item.estimateMinutes}))};
+ return JSON.stringify(data,null,2);
+}
+
+// Edit a valid, uncommitted proposal using human-readable fields, without inventing estimates.
+export function editProposal(title,rows){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items)fail("作業件数を確認してください。");
+ return parseAiWorkset(JSON.stringify({kind:"tec.work-set",schema_version:1,title,items:rows.map((r,i)=>{
+  const raw=typeof r.minutes==="string"?r.minutes.normalize("NFKC").trim():r.minutes;
+  const m=typeof raw==="string"?raw.match(/^(\d{1,5})\s*分?$/u):null;
+  return {id:"edit"+(i+1),title:r.title,estimate_minutes:raw===""?null:m?Number(m[1]):"invalid"};
+ })}));
+}

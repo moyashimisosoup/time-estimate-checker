@@ -641,6 +641,9 @@ internal sealed class TimerWindow : RoundedWindow
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"(()=>{const s=document.getElementById('setup'),b=document.querySelector('#form button[type=submit]').getBoundingClientRect();return getComputedStyle(s).borderTopWidth==='0px'&&getComputedStyle(s).boxShadow==='none'&&b.bottom<=innerHeight&&b.width>0;})()");
+            // The first input action is tested after startup recovery has settled,
+            // without retrying or bypassing the actual Enter/start/save gate.
+            await WaitTrue(core,"!writerBusy && !blocked && state.active===null && localStorage.getItem(W.KEY)===null");
             var entryCheck=await core.ExecuteScriptAsync("""
                 (()=>{try{
                 const title=document.getElementById('title'), list=document.getElementById('titleChoices'), dl=document.getElementById('titles');
@@ -687,7 +690,12 @@ internal sealed class TimerWindow : RoundedWindow
                 }catch(e){return String(e);}})()
                 """);
             if(entryCheck!="true")throw new InvalidOperationException("direct entry smoke: "+entryCheck);
-            await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
+            try{await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");}
+            catch(InvalidOperationException)
+            {
+                var diagnostic=await core.ExecuteScriptAsync("({busy:writerBusy,blocked,active:!!state.active,expectedTitle:state.active?.title==='synthetic dual timer',expectedEstimate:state.active?.initialEstimateMs===420000,composing:directComposing,setupHidden:document.getElementById('setup').hidden,warning:document.getElementById('message').textContent,directInvalid:document.getElementById('directValue').getAttribute('aria-invalid')})");
+                throw new InvalidOperationException("dual first start: "+diagnostic);
+            }
             await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");

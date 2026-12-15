@@ -306,6 +306,8 @@ body.desktop-direct:not(.mini) #running .timer-readout{margin:2px 0}
 body.desktop-direct:not(.mini) #running .actions{margin-top:12px}
 body.desktop-direct:not(.mini) #running #clock{margin:4px 0;font-size:clamp(36px,15vw,58px)}
 #worksetsPanel{padding:8px 5px}#worksetsPanel h1{font-size:17px;margin:0;overflow-wrap:anywhere}#worksetsPanel .ws-primary{background:var(--soft);border-color:var(--accent)}#worksetsPanel .ws-head{display:flex;align-items:center;gap:8px;margin:8px 0}#worksetsPanel .ws-set{display:block;width:100%;text-align:left;margin:6px 0}#worksetsPanel .ws-muted{font-size:12px;color:var(--muted)}#worksetsPanel label:not(.ws-check){display:grid;gap:5px;margin:8px 0;font-size:12px}#worksetsPanel textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;padding:8px;resize:vertical}#worksetsPanel .ws-check{display:flex;align-items:center;gap:6px}#worksetsPanel input[type=checkbox]{width:auto;min-height:0}#worksetsPanel .ws-rows li{padding:8px 0}#worksetsPanel .ws-rowmain,#worksetsPanel .ws-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}#worksetsPanel .ws-name{flex:1;min-width:90px}#worksetsPanel .ws-actions{justify-content:flex-end;margin-top:4px}#worksetsPanel .ws-actions button{min-height:32px;padding:4px 8px;font-size:12px}#worksetsPanel .ws-state{font-size:12px}#worksetsPanel .ws-message,#worksetsPanel .ws-errors{color:var(--over);font-size:12px}#worksetsPanel progress{width:100%;accent-color:var(--accent)}#worksetsPanel button:disabled{opacity:.5;cursor:default}#worksetsPanel #ws-preview-rows li{display:flex;justify-content:space-between;gap:6px}#worksetsPanel #ws-preview-rows li span:last-child{flex-shrink:0}#worksetContext{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:6px}#worksetContext button{min-height:30px;padding:3px 6px;font-size:12px}
+
+#worksetsPanel .ws-editable-preview li input:first-child{flex:1;min-width:0;width:auto}#worksetsPanel .ws-editable-preview li input:last-child{flex:0 0 76px;width:76px;min-width:0}#worksetsPanel .ws-editable-preview li input{padding:6px;font-size:12px}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="worksetsPanel" hidden><button type="button" id="worksetsClose">‹ タイマー</button><div id="worksetsRoot"></div><details id="wsRecovery"><summary>保存・復旧</summary>
@@ -705,15 +707,50 @@ function parseAiWorkset(input){
  return {title:v.title.trim(),rows,errors,knownMinutes:rows.reduce((sum,r)=>sum+(r.estimateMinutes??0),0),unknown:rows.filter(r=>r.estimateMinutes===null).length};
 }
 
-return {LIMITS,KEY,parsePaste,empty,validate,createSet,status,summarize,setDeferred,move,prepare,recover,cancelReservation,startTransaction,BACKUP_KIND,checkLinks,makeBackup,restoreSidecar,AI_WORKSET_PROMPT,parseAiWorkset};
+// Q3: reuse the supplied existing predictor; do not silently substitute the global pool.
+// Only not-started, non-deferred items contribute. The sum is a scenario, not a calibrated interval.
+function forecastWorkset(s,timer,setId,predict){
+ const info=summarize(s,timer,setId),rows=[];
+ const out={rows,corrected:0,manual:0,unknown:0,excluded:0,baselineMs:0,correctedMs:0,manualMs:0,scenarioMs:null};
+ for(const item of info.rows){
+  if(item.status!=="pending"){if(item.status!=="done")out.excluded++;continue;}
+  const base=item.estimateMinutes===null?null:item.estimateMinutes*60000;
+  if(base===null){out.unknown++;rows.push({id:item.id,kind:"unknown",baseMs:null,ms:null,n:0});continue;}
+  out.baselineMs+=base;
+  const p=typeof predict==="function"?predict(item.title,base):null;
+  if(p?.scope==="task"&&Number.isInteger(p.n)&&p.n>=5&&Number.isFinite(p.p50)&&p.p50>0&&p.p50<=LIMITS.minutes*60000*100){
+   out.corrected++;out.correctedMs+=p.p50;rows.push({id:item.id,kind:"history",baseMs:base,ms:p.p50,n:p.n});
+  }else{out.manual++;out.manualMs+=base;rows.push({id:item.id,kind:"plan",baseMs:base,ms:base,n:0});}
+ }
+ if(out.unknown===0&&out.excluded===0)out.scenarioMs=out.correctedMs+out.manualMs;
+ return out;
+}
+// Q4: export a reusable plan only; never carry record IDs, status, measured values or reservations.
+function templateWorkset(s,setId){
+ validate(s);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
+ const data={kind:"tec.work-set",schema_version:1,title:set.title,items:set.items.map((item,i)=>({id:"t"+(i+1),title:item.title,estimate_minutes:item.estimateMinutes}))};
+ return JSON.stringify(data,null,2);
+}
+
+// Edit a valid, uncommitted proposal using human-readable fields, without inventing estimates.
+function editProposal(title,rows){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items)fail("作業件数を確認してください。");
+ return parseAiWorkset(JSON.stringify({kind:"tec.work-set",schema_version:1,title,items:rows.map((r,i)=>{
+  const raw=typeof r.minutes==="string"?r.minutes.normalize("NFKC").trim():r.minutes;
+  const m=typeof raw==="string"?raw.match(/^(\d{1,5})\s*分?$/u):null;
+  return {id:"edit"+(i+1),title:r.title,estimate_minutes:raw===""?null:m?Number(m[1]):"invalid"};
+ })}));
+}
+
+return {LIMITS,KEY,parsePaste,empty,validate,createSet,status,summarize,setDeferred,move,prepare,recover,cancelReservation,startTransaction,BACKUP_KIND,checkLinks,makeBackup,restoreSidecar,AI_WORKSET_PROMPT,parseAiWorkset,forecastWorkset,templateWorkset,editProposal};
 })();
 // A reusable view, deliberately without access to the timer store.
 // W3 supplies a writer-locked adapter and selection/return callback.
 function mountWorksets(root,adapter){
  const el=(tag,txt,attrs={})=>{const n=document.createElement(tag);if(txt!==null)n.textContent=txt;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
- const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.onclick=fn;return b;};
+ const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.disabled=busy;b.onclick=()=>{if(!busy&&!disposed)fn();};return b;};
  const add=(p,...xs)=>{p.append(...xs);return p;};
- const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:''});
+ const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:'',template:false});
  let snapshot,selected=null,preview=null,draft=freshDraft(),screen='list',busy=false,disposed=false;
  const status=el('p','',{role:'status',class:'ws-message','aria-live':'polite'});
  const body=el('div',null);
@@ -766,32 +803,73 @@ function mountWorksets(root,adapter){
    }
    body.append(button('内容を確認',()=>{try{preview=draft.mode==='json'?W.parseAiWorkset(draft.json):W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
   }else if(screen==='preview'){
-   const proposedTitle=draft.mode==='json'?preview.title:draft.title.trim();
-   if(draft.mode==='json')body.append(el('p','セット名：'+proposedTitle),el('p','AIの時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
-   body.append(el('p',preview.rows.length+'件　見積設定済み '+preview.knownMinutes+'分　未見積 '+preview.unknown+'件'));
+   // Valid JSON proposals can be adjusted without editing JSON syntax.
+   const editable=draft.mode==='json'&&!preview.errors.length;
+   if(editable&&!preview.edits)preview.edits={title:preview.title,rows:preview.rows.map(r=>({title:r.title,minutes:r.estimateMinutes===null?'':String(r.estimateMinutes)}))};
+   const getPlan=()=>{
+    if(editable){try{return W.editProposal(preview.edits.title,preview.edits.rows);}catch{return null;}}
+    return {...preview,title:draft.mode==='json'?preview.title:draft.title.trim()};
+   };
+   if(draft.mode==='json')body.append(el('p',draft.template?'元の計画だけを複製します。計測履歴や完了・保留状態は引き継ぎません。':'取り込んだ時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
+   const summary=el('p','',{id:'ws-preview-summary','aria-live':'polite'}),feedback=el('p','',{id:'ws-preview-validation',class:'ws-errors','aria-live':'polite'}),duplicateNote=el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'});
+   if(editable){
+    const name=el('input',null,{id:'ws-preview-title',maxlength:'200'});name.value=preview.edits.title;name.disabled=busy;name.oninput=()=>{preview.edits.title=name.value;update();};
+    body.append(labelled('セット名',name));
+   }else if(draft.mode==='json')body.append(el('p','セット名：'+preview.title));
+   body.append(summary,feedback,duplicateNote);
    if(preview.errors.length){const errors=el('ul',null,{class:'ws-errors',id:'ws-errors'});for(const e of preview.errors)errors.append(el('li',(e.line?e.line+'行目：':'')+e.message));body.append(errors);}
-   if(!proposedTitle)body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
-   const duplicate=state().sets.some(s=>s.items.length===preview.rows.length&&s.items.every((r,i)=>r.title===preview.rows[i].title&&r.estimateMinutes===preview.rows[i].estimateMinutes));
-   if(duplicate)body.append(el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'}));
    const list=el('ol',null,{class:'ws-rows',id:'ws-preview-rows'});
-   for(const r of preview.rows)list.append(add(el('li',null),el('span',r.title),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'})));
-   body.append(list,button('修正する',()=>show('import'),{id:'ws-edit'}));
-   const confirm=button(duplicate?'別セットとして作成':'この内容で作成',()=>action(async()=>{
-    await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
-    if(preview.errors.length||!proposedTitle)throw Error('取り込み内容を修正してください。');
-    const id=adapter.id();const next=W.createSet(state(),{setId:id,title:proposedTitle,rows:preview.rows,itemIds:preview.rows.map(()=>adapter.id()),now:adapter.now()});
-    await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
-   }),{class:'ws-primary',id:'ws-confirm'});confirm.disabled=busy||!!preview.errors.length||!proposedTitle;body.append(confirm);
+   if(editable){
+    list.classList.add('ws-editable-preview');
+    for(const [i,r] of preview.edits.rows.entries()){
+     const title=el('input',null,{id:'ws-preview-task-'+i,maxlength:'200','aria-label':(i+1)+'件目の作業名'}),time=el('input',null,{id:'ws-preview-minutes-'+i,inputmode:'numeric',maxlength:'7',placeholder:'未設定','aria-label':(i+1)+'件目の見積分'});
+     title.value=r.title;time.value=r.minutes;title.disabled=time.disabled=busy;
+     title.oninput=()=>{r.title=title.value;update();};time.oninput=()=>{r.minutes=time.value;update();};
+     list.append(add(el('li',null),title,time));
+    }
+   }else for(const r of preview.rows)list.append(add(el('li',null),el('span',r.title),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'})));
+   body.append(list,button(editable?'元のJSONを編集（ここでの変更は破棄）':'修正する',()=>{preview=null;show('import');},{id:'ws-edit'}));
+   const confirm=button('この内容で作成',()=>{
+    const plan=getPlan();if(!plan||plan.errors.length||!plan.title)return;
+    return action(async()=>{
+     await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
+     const id=adapter.id();const next=W.createSet(state(),{setId:id,title:plan.title,rows:plan.rows,itemIds:plan.rows.map(()=>adapter.id()),now:adapter.now()});
+     await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
+    });
+   },{class:'ws-primary',id:'ws-confirm'});
+   function update(){
+    const plan=getPlan(),valid=!!plan&&!plan.errors.length&&!!plan.title;
+    summary.textContent=plan?plan.rows.length+'件　見積設定済み '+plan.knownMinutes+'分　未見積 '+plan.unknown+'件':'入力内容を確認してください。';
+    feedback.textContent=!plan?'セット名・件数・入力容量を確認してください。':!plan.title?'セット名を入力してください。':editable&&plan.errors.length?plan.errors.map(e=>e.line+'件目：'+e.message).join(' / '):'';
+    const duplicate=valid&&state().sets.some(s=>s.items.length===plan.rows.length&&s.items.every((r,i)=>r.title===plan.rows[i].title&&r.estimateMinutes===plan.rows[i].estimateMinutes));
+    duplicateNote.hidden=!duplicate;confirm.textContent=duplicate?'別セットとして作成':'この内容で作成';confirm.disabled=busy||!valid;
+   }
+   body.append(confirm);update();
   }else if(screen==='set'){
    const s=getSet();if(!s){screen='list';render();return;}
    const info=W.summarize(state(),snapshot.timer,s.id);
    body.append(el('p',info.done+' / '+info.total+'件 完了　保留 '+info.deferred+'件',{id:'ws-count'}));
    const progress=el('progress',null,{value:String(info.done),max:String(info.total),'aria-label':'完了件数'});body.append(progress,el('p','未完了の設定済み見積 '+info.knownMinutes+'分　未見積 '+info.unknown+'件',{class:'ws-muted'}));
+   const estimate=W.forecastWorkset(state(),snapshot.timer,s.id,typeof adapter.predict==='function'?(title,ms)=>adapter.predict(snapshot.timer.records,title,ms):null);
+   const minutes=ms=>Math.round(ms/60000*10)/10+'分';
+   const forecast=el('details',null,{id:'ws-forecast'});
+   forecast.append(el('summary','残り時間の目安'),el('p','未開始・保留なしの作業だけを試算します。途中の休憩は含みません。',{class:'ws-muted'}));
+   forecast.append(el('p','元の設定済み見積 '+minutes(estimate.baselineMs),{id:'ws-forecast-base'}),el('p','同じ作業名の過去実績で補正 '+estimate.corrected+'件 / '+minutes(estimate.correctedMs),{id:'ws-forecast-corrected'}),el('p','元の見積のまま '+estimate.manual+'件 / '+minutes(estimate.manualMs),{id:'ws-forecast-manual'}));
+   forecast.append(el('p',estimate.scenarioMs===null?'全体時間は未確定（未見積 '+estimate.unknown+'件、保留・進行中・要確認 '+estimate.excluded+'件）':'残りの参考合計 約'+minutes(estimate.scenarioMs),{id:'ws-forecast-total'}));
+   forecast.append(el('p','同名の有効な記録5件以上の補正中央値を使います。作業名が同じでも条件は異なり得ます。合計は確率的な完了予測ではありません。元の見積は変更しません。',{class:'ws-muted'}));
+   const predictions=new Map(estimate.rows.map(r=>[r.id,r]));
+   body.append(forecast);
+   const template=el('details',null,{id:'ws-template'}),data=el('textarea',null,{id:'ws-template-json',readonly:'',rows:'5','aria-label':'再利用用JSON'});
+   data.value=W.templateWorkset(state(),s.id);
+   template.append(el('summary','この計画を再利用'),el('p','作業名と元の見積だけを再利用します。外部に渡す場合は内容を確認してください。',{class:'ws-muted'}),button('別セットとして複製',()=>{draft=freshDraft();draft.mode='json';draft.template=true;draft.json=data.value;preview=W.parseAiWorkset(draft.json);previewRevision=state().revision;show('preview');},{id:'ws-template-clone'}),data,button('JSONを選択',()=>{data.focus();data.select();},{id:'ws-template-select'}));
+   body.append(template);
    const rows=el('ul',null,{class:'ws-rows',id:'ws-items'}),labels={pending:'未開始',deferred:'保留',running:'計測中',paused:'中断中',done:'完了',conflict:'要確認',reserved:'開始確認待ち'};
    const editable=r=>['pending','deferred'].includes(r.status);
    for(const [i,r] of info.rows.entries()){
     const row=el('li',null,{'data-item':r.id}),line=el('div',null,{class:'ws-rowmain'});
     line.append(el('span',r.title,{class:'ws-name'}),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'}),el('span',labels[r.status],{class:'ws-state'}));row.append(line);
+    const prediction=predictions.get(r.id);
+    if(prediction?.kind==='history')row.append(el('small','実績からの目安 約'+minutes(prediction.ms)+'（'+prediction.n+'件）',{class:'ws-muted','data-prediction':'history'}));
     const tools=el('div',null,{class:'ws-actions'});
     if(r.status==='pending'){const select=button('選択',()=>action(async()=>{await refresh();if(W.status(state(),snapshot.timer,s.id,r.id)!=='pending'||snapshot.timer.active!==null)throw Error('作業の状態が変わりました。');await adapter.select({setId:s.id,itemId:r.id,title:r.title,estimateMinutes:r.estimateMinutes,revision:state().revision});}),{'data-act':'select',class:'ws-primary','aria-label':r.title+'を選択'});select.disabled=busy||snapshot.timer.active!==null||state().intent!==null;tools.append(select);}
     if(editable(r)){
@@ -997,6 +1075,7 @@ function openWorksets(setId=null){
  worksetsOpen=true;$("worksetsPanel").hidden=false;render();refreshRecovery();
  worksetsView=mountWorksets($("worksetsRoot"),{
   openSet:setId,read:async()=>worksetSnapshot(),id:()=>crypto.randomUUID(),now:()=>Date.now(),
+  predict:(records,title,ms)=>C.prediction(records,title,ms),
   commit:async(expected,next)=>lockedWorksets(()=>{const fresh=worksetSnapshot();if(fresh.setRaw!==expected.setRaw||fresh.timerRaw!==expected.timerRaw)throw Error("保存状態が変わりました。再確認してください。");writeWorksets(fresh.setRaw,next);}),
   select:async(d)=>{const snap=worksetSnapshot();if(snap.state.revision!==d.revision||snap.timer.active||W.status(snap.state,snap.timer,d.setId,d.itemId)!=="pending")throw Error("作業の状態が変わりました。");worksetDraft=d;leaveWorksets();resetDirect();$("title").value=d.title;$("directValue").value=d.estimateMinutes===null?"":String(d.estimateMinutes);directDraft.duration=$("directValue").value;directHighlight();render();$("title").focus();}
  });
@@ -1040,7 +1119,12 @@ function initWorksets(){
 
  $("worksetsClose").onclick=()=>{if(worksetsView?.hasDraft()&&!window.confirm("編集中の取り込みを破棄しますか？"))return;leaveWorksets();render();$("title").focus();};
  $("worksetCancel").onclick=()=>{const id=worksetDraft?.setId;worksetDraft=null;$("title").value="";resetDirect();render();openWorksets(id);};
- lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
+ // Only acquire the startup writer lock when a sidecar actually exists.
+ // Empty profiles have nothing to recover; avoid competing with the first Enter.
+ // Existing sidecars still take the original locked recovery path.
+ try{
+  if(localStorage.getItem(W.KEY)!==null)lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
+ }catch(e){warn("作業セットの保存領域を確認してください。");}
 }
 
 function withWriter(action){
