@@ -1119,7 +1119,12 @@ function initWorksets(){
 
  $("worksetsClose").onclick=()=>{if(worksetsView?.hasDraft()&&!window.confirm("編集中の取り込みを破棄しますか？"))return;leaveWorksets();render();$("title").focus();};
  $("worksetCancel").onclick=()=>{const id=worksetDraft?.setId;worksetDraft=null;$("title").value="";resetDirect();render();openWorksets(id);};
- lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
+ // Only acquire the startup writer lock when a sidecar actually exists.
+ // Empty profiles have nothing to recover; avoid competing with the first Enter.
+ // Existing sidecars still take the original locked recovery path.
+ try{
+  if(localStorage.getItem(W.KEY)!==null)lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
+ }catch(e){warn("作業セットの保存領域を確認してください。");}
 }
 
 function withWriter(action){

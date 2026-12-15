@@ -4,3 +4,6 @@ Q3 is local read-only evaluation with the existing C.prediction engine. Only pen
 
 ## Practical polish
 Valid JSON proposals and template copies can now be renamed and edited directly in confirmation. Updated totals and validation are live; invalid minutes block creation instead of being treated as missing. Returning to original JSON explicitly discards these preview edits. No record changes or new storage. The documented JSON schema is supplemented by the existing stricter runtime checks. No changes to the frozen candidate.
+
+## Windows regression follow-up
+CI 49592232175 built and passed single-view smoke; dual first-start assertion timed out. Startup recovery previously acquired a writer lock even when no sidecar existed. This is a plausible race, not a proven cause of the observed failure. Empty profiles now avoid that unnecessary lock; existing sidecar recovery and all save/update guards remain unchanged. The smoke waits for initial recovery readiness, then uses the same one-shot Enter action and unchanged result assertions, with synthetic-only diagnostic state on failure. No retry of failed starts. Full CI required.
