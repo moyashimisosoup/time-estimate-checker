@@ -27,7 +27,7 @@ def api(endpoint):
     return json.loads(gh("api","--hostname","github.com","repos/"+REPO+"/"+endpoint))
 def verify_run(r):
     run=api("actions/runs/"+str(r["run"]))
-    expected_branch={"0.6.13":"evaluation/github-preview-update","0.6.14":"fix/desktop-text-selection"}.get(r["version"])
+    expected_branch={"0.6.13":"evaluation/github-preview-update","0.6.14":"fix/desktop-text-selection","0.6.15":"ops/preview-release-v0.6.15"}.get(r["version"])
     require(expected_branch is not None,"version has no reviewed build lane")
     require(run["head_sha"]==r["source"] and run["head_branch"]==expected_branch and run["event"]=="pull_request" and run["status"]=="completed" and run["conclusion"]=="success" and run["path"].split("@")[0]==".github/workflows/windows-compact-preview.yml","unexpected run")
     for k in ("source","checkout"):

@@ -1,13 +1,13 @@
 name: Windows compact desktop installer and update evaluation
 on:
   pull_request:
-    branches: [ops/github-preview-publisher]
+    branches: [feature/worksets-q1-backup-w4]
     paths: ['distribution/**','desktop/**','index.html','global.json','tests/distribution_evaluation.py','.github/workflows/windows-compact-preview.yml']
 permissions:
   contents: read
 jobs:
   compact-preview:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/desktop-text-selection'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/preview-release-v0.6.15'
     runs-on: windows-2025
     timeout-minutes: 35
     env:
@@ -52,7 +52,7 @@ jobs:
           if ((dotnet --version).Trim() -ne '10.0.405') { throw "SDK mismatch" }
           dotnet publish previous-owner-source/desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.13 -o "$env:RUNNER_TEMP\tec-compact-old"
           if ($LASTEXITCODE -ne 0) { throw "Initial build failed" }
-          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.14 -o "$env:RUNNER_TEMP\tec-compact-new"
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -p:Version=0.6.15 -o "$env:RUNNER_TEMP\tec-compact-new"
           if ($LASTEXITCODE -ne 0) { throw "New build failed" }
       - name: Build reviewed offline worker
         shell: pwsh
@@ -77,16 +77,16 @@ jobs:
       - name: Retain notice review (not authorization to publish)
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-0.6.14-release-notice-review
+          name: time-estimate-checker-0.6.15-release-notice-review
           path: ${{ runner.temp }}/tec-release-notice-review/
           if-no-files-found: error
           retention-days: 7
-      - name: Build exact Setup and exercise real v0.6.13 to v0.6.14 upgrade
+      - name: Build exact Setup and exercise real v0.6.13 to v0.6.15 upgrade
         run: python distribution/build_compact_preview.py
       - name: Retain evaluation Setup and matching upgrade bundle only after success
         uses: actions/upload-artifact@v4
         with:
-          name: time-estimate-checker-compact-preview-0.6.14
+          name: time-estimate-checker-compact-preview-0.6.15
           path: ${{ runner.temp }}/tec-compact-delivery/
           if-no-files-found: error
           retention-days: 7
