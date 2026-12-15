@@ -1,0 +1,15 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Work sets view browser test</title><iframe id="frame" src="../worksets/preview.html" style="width:360px;height:700px"></iframe><script type="module">
+const check=(v,m)=>{if(!v)throw Error(m);};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function wait(fn){for(let i=0;i<100;i++){if(fn())return;await sleep(30);}throw Error('wait timeout');}
+try{
+ const frame=document.getElementById('frame');await wait(()=>frame.contentWindow.worksetDemo);await frame.contentWindow.worksetDemo.ready;
+ const d=frame.contentDocument,$=id=>d.getElementById(id),set=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));};
+ $('ws-new').click();set('ws-title','架空セット');set('ws-paste','同名\t７分\n同名\t0\n確認\t5');$('ws-preview').click();check($('ws-confirm').disabled,'invalid row blocks confirm');check($('ws-errors').textContent.includes('2行目'),'line error');$('ws-edit').click();
+ set('ws-paste','同名\t７分\n同名\t\n<img src=x onerror=alert(1)>\t5');$('ws-preview').click();check(!$('ws-confirm').disabled,'valid import');check(!$('ws-preview-rows').querySelector('img'),'literal HTML');$('ws-confirm').click();await wait(()=>$('ws-items'));
+ check($('ws-count').textContent.includes('0 / 3'),'count');let rows=()=>[...$('ws-items').children];let ids=rows().map(r=>r.dataset.item);check(new Set(ids).size===3,'unique ids');
+ rows()[1].querySelector('[data-act=defer]').click();await wait(()=>rows()[1].textContent.includes('保留解除'));rows()[1].querySelector('[data-act=up]').click();await wait(()=>rows()[0].dataset.item===ids[1]);check(rows()[0].querySelector('[data-act=select]')===null,'deferred not selectable');
+ rows()[0].querySelector('[data-act=defer]').click();await wait(()=>rows()[0].querySelector('[data-act=select]'));rows()[0].querySelector('[data-act=select]').click();await wait(()=>$('selection').textContent.includes('同名'));check($('ws-count').textContent.includes('0 / 3'),'select never completes');
+ await fetch('/__result',{method:'POST',body:'PASS'});
+}catch(e){await fetch('/__result',{method:'POST',body:String(e.stack||e)});}
+</script></html>

@@ -1,0 +1,128 @@
+// Q1 isolated domain model. No DOM, network, clock, storage or timer mutations.
+export const LIMITS=Object.freeze({sets:20,items:200,title:200,minutes:10080,input:300000,bytes:2000000});
+export const KEY="time-estimate-checker.worksets.v1";
+const fail=m=>{throw Error(m)};
+const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+const id=x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,200}$/.test(x);
+const name=x=>typeof x==="string"&&x.trim().length>0&&x.length<=LIMITS.title;
+const time=x=>Number.isSafeInteger(x)&&x>=0;
+const estimate=x=>x===null||Number.isInteger(x)&&x>=1&&x<=LIMITS.minutes;
+const ms=x=>x===null||Number.isSafeInteger(x)&&x>0&&x<=LIMITS.minutes*60000;
+const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const copy=x=>JSON.parse(JSON.stringify(x));
+export function parsePaste(input,{header=false}={}){
+ if(typeof input!=="string"||input.length>LIMITS.input)fail("貼付データが大きすぎます。");
+ const lines=input.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/),rows=[],errors=[];
+ let first=true;
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i];if(!line.trim())continue;
+  if(first&&header){first=false;continue;}first=false;
+  const cols=line.split("\t"),title=cols[0].trim(),value=(cols[1]??"").normalize("NFKC").trim();
+  let n=null;const m=value.match(/^(\d{1,5})\s*分?$/u);
+  if(value&&m)n=Number(m[1]);
+  const message=cols.length>2?"列が多すぎます。":!name(title)?"作業名を1〜200文字で入力してください。":value&&(!m||!estimate(n)||n===null)?"見積もりは1〜10080分または空欄です。":"";
+  if(message)errors.push({line:i+1,message});
+  else if(rows.length>=LIMITS.items)errors.push({line:i+1,message:"200件を超えています。"});
+  else rows.push({line:i+1,title,estimateMinutes:n});
+ }
+ if(!rows.length&&!errors.length)errors.push({line:0,message:"作業がありません。"});
+ return {rows,errors,knownMinutes:rows.reduce((n,r)=>n+(r.estimateMinutes??0),0),unknown:rows.filter(r=>r.estimateMinutes===null).length};
+}
+export const empty=()=>({schema_version:1,revision:0,sets:[],links:[],intent:null});
+function itemFor(s,setId,itemId){const set=s.sets.find(v=>v.id===setId),item=set?.items.find(v=>v.id===itemId);if(!item)fail("作業が見つかりません。");return {set,item};}
+function binding(x){return exact(x,["setId","itemId","recordId","startedAt","adoptedEstimateMs"])&&id(x.setId)&&id(x.itemId)&&id(x.recordId)&&time(x.startedAt)&&ms(x.adoptedEstimateMs);}
+export function validate(s){
+ if(!exact(s,["schema_version","revision","sets","links","intent"])||s.schema_version!==1||!time(s.revision)||s.revision>=Number.MAX_SAFE_INTEGER||!Array.isArray(s.sets)||s.sets.length>LIMITS.sets||!Array.isArray(s.links))fail("作業セット形式が不正です。");
+ const sets=new Set(),items=new Set(),records=new Set(),linked=new Set();
+ for(const set of s.sets){
+  if(!exact(set,["id","title","createdAt","updatedAt","items"])||!id(set.id)||sets.has(set.id)||!name(set.title)||!time(set.createdAt)||!time(set.updatedAt)||set.updatedAt<set.createdAt||!Array.isArray(set.items)||set.items.length<1||set.items.length>LIMITS.items)fail("セットが不正です。");
+  sets.add(set.id);
+  for(const item of set.items){if(!exact(item,["id","title","estimateMinutes","deferred","createdAt"])||!id(item.id)||items.has(item.id)||!name(item.title)||!estimate(item.estimateMinutes)||typeof item.deferred!=="boolean"||!time(item.createdAt))fail("作業が不正です。");items.add(item.id);}
+ }
+ function checkLink(l){
+  if(!binding(l)||records.has(l.recordId)||linked.has(l.itemId))fail("実行リンクが不正または重複しています。");
+  if(itemFor(s,l.setId,l.itemId).item.deferred)fail("保留作業への実行リンクです。");
+  records.add(l.recordId);linked.add(l.itemId);
+ }
+ for(const l of s.links)checkLink(l);
+ if(s.intent!==null){const i=s.intent;if(!exact(i,["operationId","expectedRevision","binding"])||!id(i.operationId)||!time(i.expectedRevision)||i.expectedRevision!==s.revision-1)fail("開始予約が不正です。");checkLink(i.binding);}
+ if(new TextEncoder().encode(JSON.stringify(s)).length>LIMITS.bytes)fail("作業セットの保存容量を超えています。");
+ return s;
+}
+function next(s,mutate){validate(s);const n=copy(s);mutate(n);n.revision++;return validate(n);}
+function noIntent(s){if(s.intent)fail("未解決の開始予約があります。");}
+export function createSet(s,{setId,title,rows,itemIds,now}){
+ validate(s);noIntent(s);
+ if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items||!Array.isArray(itemIds)||rows.length!==itemIds.length)fail("取込内容を確認してください。");
+ return next(s,n=>n.sets.push({id:setId,title,createdAt:now,updatedAt:now,items:rows.map((r,i)=>({id:itemIds[i],title:r.title,estimateMinutes:r.estimateMinutes,deferred:false,createdAt:now}))}));
+}
+function observe(l,timer){
+ if(!obj(timer)||!Array.isArray(timer.records)||!("active" in timer))return "conflict";
+ const matches=timer.records.filter(r=>r?.id===l.recordId);
+ if(timer.active?.id===l.recordId)matches.push(timer.active);
+ if(matches.length>1)return "conflict";
+ if(!matches.length)return "missing";
+ const r=matches[0];
+ if(r.startAt!==l.startedAt||r.initialEstimateMs!==l.adoptedEstimateMs)return "conflict";
+ if(r===timer.active)return ["running","paused"].includes(r.status)?r.status:"conflict";
+ return r.status==="completed"?"done":"conflict";
+}
+export function status(s,timer,setId,itemId){
+ validate(s);const {item}=itemFor(s,setId,itemId),link=s.links.find(l=>l.itemId===itemId);
+ const reserved=s.intent?.binding.itemId===itemId?s.intent.binding:null;
+ if(link||reserved){const x=observe(link??reserved,timer);return x==="missing"?(reserved?"reserved":"conflict"):x;}
+ return item.deferred?"deferred":"pending";
+}
+export function summarize(s,timer,setId){
+ validate(s);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
+ const rows=set.items.map(item=>({...item,status:status(s,timer,setId,item.id)}));
+ return {rows,total:rows.length,done:rows.filter(r=>r.status==="done").length,deferred:rows.filter(r=>r.status==="deferred").length,unknown:rows.filter(r=>r.status!=="done"&&r.estimateMinutes===null).length,knownMinutes:rows.reduce((sum,r)=>sum+(r.status==="done"?0:r.estimateMinutes??0),0)};
+}
+export function setDeferred(s,timer,setId,itemId,value,now){
+ validate(s);noIntent(s);if(typeof value!=="boolean"||!["pending","deferred"].includes(status(s,timer,setId,itemId)))fail("未開始の作業だけ変更できます。");
+ return next(s,n=>{const {set,item}=itemFor(n,setId,itemId);item.deferred=value;set.updatedAt=now;});
+}
+export function move(s,timer,setId,itemId,target,now){
+ validate(s);noIntent(s);const {set}=itemFor(s,setId,itemId);
+ if(!Number.isInteger(target)||target<0||target>=set.items.length||!["pending","deferred"].includes(status(s,timer,setId,itemId)))fail("移動先を確認してください。");
+ // Completed/running rows keep their positions; reorder only within a contiguous editable span.
+ const from=set.items.findIndex(i=>i.id===itemId);
+ for(let i=Math.min(from,target);i<=Math.max(from,target);i++)if(!["pending","deferred"].includes(status(s,timer,setId,set.items[i].id)))fail("実行済み作業をまたいで移動できません。");
+ return next(s,n=>{const {set}=itemFor(n,setId,itemId);const [item]=set.items.splice(from,1);set.items.splice(target,0,item);set.updatedAt=now;});
+}
+export function prepare(s,timer,{setId,itemId,recordId,operationId,startedAt,adoptedEstimateMs,expectedRevision}){
+ validate(s);noIntent(s);
+ if(expectedRevision!==s.revision||!obj(timer)||timer.active!==null||!Array.isArray(timer.records)||timer.records.some(r=>r?.id===recordId)||status(s,timer,setId,itemId)!=="pending")fail("開始前の状態が変わりました。");
+ const binding={setId,itemId,recordId,startedAt,adoptedEstimateMs};
+ return next(s,n=>{n.intent={operationId,expectedRevision,binding};});
+}
+export function recover(s,timer){
+ validate(s);if(!s.intent)return {kind:"none",state:s};
+ const l=s.intent.binding,v=observe(l,timer);
+ if(["running","paused","done"].includes(v))return {kind:"linked",state:next(s,n=>{n.links.push(n.intent.binding);n.intent=null;})};
+ // No auto-clear on missing: absence can also mean a damaged/restored timer store.
+ return {kind:v==="missing"?"verify-not-started":"conflict",state:s};
+}
+export function cancelReservation(s,timer,operationId,{confirmed=false}={}){
+ validate(s);
+ if(!confirmed||s.intent?.operationId!==operationId||observe(s.intent.binding,timer)!=="missing"||timer.active!==null)fail("開始予約の解除を確認できません。");
+ return next(s,n=>{n.intent=null;});
+}
+// Adapter contract for W2: call with the existing origin lock held.
+// Compare BOTH captured raw values; write journal before timer; recover after either failure.
+export function startTransaction({read,writeSet,writeTimer,makeTimer,expectedSetRaw,expectedTimerRaw,request}){
+ const initial=read();if(initial.setRaw!==expectedSetRaw||initial.timerRaw!==expectedTimerRaw)fail("保存状態が変わりました。");
+ const s=initial.setRaw===null?empty():validate(JSON.parse(initial.setRaw));
+ const timer=JSON.parse(initial.timerRaw??'{"schema_version":1,"active":null,"records":[]}');
+ const prepared=prepare(s,timer,request);writeSet(JSON.stringify(prepared));
+ let proposed;
+ try{
+  proposed=makeTimer(timer,request);
+  if(observe(prepared.intent.binding,proposed)!=="running")fail("開始記録が一致しません。");
+  writeTimer(JSON.stringify(proposed));
+ }catch(error){return {kind:"timer-unconfirmed",error};}
+ try{
+  const linked=recover(prepared,proposed);if(linked.kind!=="linked")fail("開始リンクが一致しません。");
+  writeSet(JSON.stringify(linked.state));return {kind:"started"};
+ }catch(error){return {kind:"started-link-pending",error};}
+}

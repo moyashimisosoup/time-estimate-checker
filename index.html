@@ -290,9 +290,11 @@ body.desktop-direct:not(.mini) #running #mini:hover{background:var(--soft)}
 body.desktop-direct:not(.mini) #running .timer-readout{margin:2px 0}
 body.desktop-direct:not(.mini) #running .actions{margin-top:12px}
 body.desktop-direct:not(.mini) #running #clock{margin:4px 0;font-size:clamp(36px,15vw,58px)}
+#worksetsPanel{padding:8px 5px}#worksetsPanel h1{font-size:17px;margin:0;overflow-wrap:anywhere}#worksetsPanel .ws-primary{background:var(--soft);border-color:var(--accent)}#worksetsPanel .ws-head{display:flex;align-items:center;gap:8px;margin:8px 0}#worksetsPanel .ws-set{display:block;width:100%;text-align:left;margin:6px 0}#worksetsPanel .ws-muted{font-size:12px;color:var(--muted)}#worksetsPanel label:not(.ws-check){display:grid;gap:5px;margin:8px 0;font-size:12px}#worksetsPanel textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;padding:8px;resize:vertical}#worksetsPanel .ws-check{display:flex;align-items:center;gap:6px}#worksetsPanel input[type=checkbox]{width:auto;min-height:0}#worksetsPanel .ws-rows li{padding:8px 0}#worksetsPanel .ws-rowmain,#worksetsPanel .ws-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}#worksetsPanel .ws-name{flex:1;min-width:90px}#worksetsPanel .ws-actions{justify-content:flex-end;margin-top:4px}#worksetsPanel .ws-actions button{min-height:32px;padding:4px 8px;font-size:12px}#worksetsPanel .ws-state{font-size:12px}#worksetsPanel .ws-message,#worksetsPanel .ws-errors{color:var(--over);font-size:12px}#worksetsPanel progress{width:100%;accent-color:var(--accent)}#worksetsPanel button:disabled{opacity:.5;cursor:default}#worksetsPanel #ws-preview-rows li{display:flex;justify-content:space-between;gap:6px}#worksetsPanel #ws-preview-rows li span:last-child{flex-shrink:0}#worksetContext{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:6px}#worksetContext button{min-height:30px;padding:3px 6px;font-size:12px}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
-<section id="setup" class="panel"><form id="form" novalidate>
+<section id="worksetsPanel" hidden><button type="button" id="worksetsClose">‹ タイマー</button><div id="worksetsRoot"></div></section>
+<section id="setup" class="panel"><div id="worksetContext" hidden><span id="worksetContextText"></span><button type="button" id="worksetCancel">一覧へ</button></div><form id="form" novalidate>
 <label class="sr-only" for="title">何をしますか？</label><input id="title" list="titles" maxlength="200" placeholder="何をしますか？" autocomplete="off"><datalist id="titles"></datalist>
 <div id="desktopEntry" hidden>
 <label for="directValue" class="sr-only" id="directLabel">見積もり時間（分・任意）</label>
@@ -498,6 +500,223 @@ function makeDesktopEntry(){
  const enter=(e,composing=false)=>e.key==="Enter"&&!e.isComposing&&!composing&&e.keyCode!==229&&!e.repeat;
  return {duration,deadline,presets,enter};
 }
+</script><script id="worksets-bundle">
+// Generated from worksets/model.mjs and view.mjs; verify in CI.
+const W=(()=>{
+// Q1 isolated domain model. No DOM, network, clock, storage or timer mutations.
+const LIMITS=Object.freeze({sets:20,items:200,title:200,minutes:10080,input:300000,bytes:2000000});
+const KEY="time-estimate-checker.worksets.v1";
+const fail=m=>{throw Error(m)};
+const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+const id=x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,200}$/.test(x);
+const name=x=>typeof x==="string"&&x.trim().length>0&&x.length<=LIMITS.title;
+const time=x=>Number.isSafeInteger(x)&&x>=0;
+const estimate=x=>x===null||Number.isInteger(x)&&x>=1&&x<=LIMITS.minutes;
+const ms=x=>x===null||Number.isSafeInteger(x)&&x>0&&x<=LIMITS.minutes*60000;
+const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const copy=x=>JSON.parse(JSON.stringify(x));
+function parsePaste(input,{header=false}={}){
+ if(typeof input!=="string"||input.length>LIMITS.input)fail("貼付データが大きすぎます。");
+ const lines=input.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/),rows=[],errors=[];
+ let first=true;
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i];if(!line.trim())continue;
+  if(first&&header){first=false;continue;}first=false;
+  const cols=line.split("\t"),title=cols[0].trim(),value=(cols[1]??"").normalize("NFKC").trim();
+  let n=null;const m=value.match(/^(\d{1,5})\s*分?$/u);
+  if(value&&m)n=Number(m[1]);
+  const message=cols.length>2?"列が多すぎます。":!name(title)?"作業名を1〜200文字で入力してください。":value&&(!m||!estimate(n)||n===null)?"見積もりは1〜10080分または空欄です。":"";
+  if(message)errors.push({line:i+1,message});
+  else if(rows.length>=LIMITS.items)errors.push({line:i+1,message:"200件を超えています。"});
+  else rows.push({line:i+1,title,estimateMinutes:n});
+ }
+ if(!rows.length&&!errors.length)errors.push({line:0,message:"作業がありません。"});
+ return {rows,errors,knownMinutes:rows.reduce((n,r)=>n+(r.estimateMinutes??0),0),unknown:rows.filter(r=>r.estimateMinutes===null).length};
+}
+const empty=()=>({schema_version:1,revision:0,sets:[],links:[],intent:null});
+function itemFor(s,setId,itemId){const set=s.sets.find(v=>v.id===setId),item=set?.items.find(v=>v.id===itemId);if(!item)fail("作業が見つかりません。");return {set,item};}
+function binding(x){return exact(x,["setId","itemId","recordId","startedAt","adoptedEstimateMs"])&&id(x.setId)&&id(x.itemId)&&id(x.recordId)&&time(x.startedAt)&&ms(x.adoptedEstimateMs);}
+function validate(s){
+ if(!exact(s,["schema_version","revision","sets","links","intent"])||s.schema_version!==1||!time(s.revision)||s.revision>=Number.MAX_SAFE_INTEGER||!Array.isArray(s.sets)||s.sets.length>LIMITS.sets||!Array.isArray(s.links))fail("作業セット形式が不正です。");
+ const sets=new Set(),items=new Set(),records=new Set(),linked=new Set();
+ for(const set of s.sets){
+  if(!exact(set,["id","title","createdAt","updatedAt","items"])||!id(set.id)||sets.has(set.id)||!name(set.title)||!time(set.createdAt)||!time(set.updatedAt)||set.updatedAt<set.createdAt||!Array.isArray(set.items)||set.items.length<1||set.items.length>LIMITS.items)fail("セットが不正です。");
+  sets.add(set.id);
+  for(const item of set.items){if(!exact(item,["id","title","estimateMinutes","deferred","createdAt"])||!id(item.id)||items.has(item.id)||!name(item.title)||!estimate(item.estimateMinutes)||typeof item.deferred!=="boolean"||!time(item.createdAt))fail("作業が不正です。");items.add(item.id);}
+ }
+ function checkLink(l){
+  if(!binding(l)||records.has(l.recordId)||linked.has(l.itemId))fail("実行リンクが不正または重複しています。");
+  if(itemFor(s,l.setId,l.itemId).item.deferred)fail("保留作業への実行リンクです。");
+  records.add(l.recordId);linked.add(l.itemId);
+ }
+ for(const l of s.links)checkLink(l);
+ if(s.intent!==null){const i=s.intent;if(!exact(i,["operationId","expectedRevision","binding"])||!id(i.operationId)||!time(i.expectedRevision)||i.expectedRevision!==s.revision-1)fail("開始予約が不正です。");checkLink(i.binding);}
+ if(new TextEncoder().encode(JSON.stringify(s)).length>LIMITS.bytes)fail("作業セットの保存容量を超えています。");
+ return s;
+}
+function next(s,mutate){validate(s);const n=copy(s);mutate(n);n.revision++;return validate(n);}
+function noIntent(s){if(s.intent)fail("未解決の開始予約があります。");}
+function createSet(s,{setId,title,rows,itemIds,now}){
+ validate(s);noIntent(s);
+ if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items||!Array.isArray(itemIds)||rows.length!==itemIds.length)fail("取込内容を確認してください。");
+ return next(s,n=>n.sets.push({id:setId,title,createdAt:now,updatedAt:now,items:rows.map((r,i)=>({id:itemIds[i],title:r.title,estimateMinutes:r.estimateMinutes,deferred:false,createdAt:now}))}));
+}
+function observe(l,timer){
+ if(!obj(timer)||!Array.isArray(timer.records)||!("active" in timer))return "conflict";
+ const matches=timer.records.filter(r=>r?.id===l.recordId);
+ if(timer.active?.id===l.recordId)matches.push(timer.active);
+ if(matches.length>1)return "conflict";
+ if(!matches.length)return "missing";
+ const r=matches[0];
+ if(r.startAt!==l.startedAt||r.initialEstimateMs!==l.adoptedEstimateMs)return "conflict";
+ if(r===timer.active)return ["running","paused"].includes(r.status)?r.status:"conflict";
+ return r.status==="completed"?"done":"conflict";
+}
+function status(s,timer,setId,itemId){
+ validate(s);const {item}=itemFor(s,setId,itemId),link=s.links.find(l=>l.itemId===itemId);
+ const reserved=s.intent?.binding.itemId===itemId?s.intent.binding:null;
+ if(link||reserved){const x=observe(link??reserved,timer);return x==="missing"?(reserved?"reserved":"conflict"):x;}
+ return item.deferred?"deferred":"pending";
+}
+function summarize(s,timer,setId){
+ validate(s);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
+ const rows=set.items.map(item=>({...item,status:status(s,timer,setId,item.id)}));
+ return {rows,total:rows.length,done:rows.filter(r=>r.status==="done").length,deferred:rows.filter(r=>r.status==="deferred").length,unknown:rows.filter(r=>r.status!=="done"&&r.estimateMinutes===null).length,knownMinutes:rows.reduce((sum,r)=>sum+(r.status==="done"?0:r.estimateMinutes??0),0)};
+}
+function setDeferred(s,timer,setId,itemId,value,now){
+ validate(s);noIntent(s);if(typeof value!=="boolean"||!["pending","deferred"].includes(status(s,timer,setId,itemId)))fail("未開始の作業だけ変更できます。");
+ return next(s,n=>{const {set,item}=itemFor(n,setId,itemId);item.deferred=value;set.updatedAt=now;});
+}
+function move(s,timer,setId,itemId,target,now){
+ validate(s);noIntent(s);const {set}=itemFor(s,setId,itemId);
+ if(!Number.isInteger(target)||target<0||target>=set.items.length||!["pending","deferred"].includes(status(s,timer,setId,itemId)))fail("移動先を確認してください。");
+ // Completed/running rows keep their positions; reorder only within a contiguous editable span.
+ const from=set.items.findIndex(i=>i.id===itemId);
+ for(let i=Math.min(from,target);i<=Math.max(from,target);i++)if(!["pending","deferred"].includes(status(s,timer,setId,set.items[i].id)))fail("実行済み作業をまたいで移動できません。");
+ return next(s,n=>{const {set}=itemFor(n,setId,itemId);const [item]=set.items.splice(from,1);set.items.splice(target,0,item);set.updatedAt=now;});
+}
+function prepare(s,timer,{setId,itemId,recordId,operationId,startedAt,adoptedEstimateMs,expectedRevision}){
+ validate(s);noIntent(s);
+ if(expectedRevision!==s.revision||!obj(timer)||timer.active!==null||!Array.isArray(timer.records)||timer.records.some(r=>r?.id===recordId)||status(s,timer,setId,itemId)!=="pending")fail("開始前の状態が変わりました。");
+ const binding={setId,itemId,recordId,startedAt,adoptedEstimateMs};
+ return next(s,n=>{n.intent={operationId,expectedRevision,binding};});
+}
+function recover(s,timer){
+ validate(s);if(!s.intent)return {kind:"none",state:s};
+ const l=s.intent.binding,v=observe(l,timer);
+ if(["running","paused","done"].includes(v))return {kind:"linked",state:next(s,n=>{n.links.push(n.intent.binding);n.intent=null;})};
+ // No auto-clear on missing: absence can also mean a damaged/restored timer store.
+ return {kind:v==="missing"?"verify-not-started":"conflict",state:s};
+}
+function cancelReservation(s,timer,operationId,{confirmed=false}={}){
+ validate(s);
+ if(!confirmed||s.intent?.operationId!==operationId||observe(s.intent.binding,timer)!=="missing"||timer.active!==null)fail("開始予約の解除を確認できません。");
+ return next(s,n=>{n.intent=null;});
+}
+// Adapter contract for W2: call with the existing origin lock held.
+// Compare BOTH captured raw values; write journal before timer; recover after either failure.
+function startTransaction({read,writeSet,writeTimer,makeTimer,expectedSetRaw,expectedTimerRaw,request}){
+ const initial=read();if(initial.setRaw!==expectedSetRaw||initial.timerRaw!==expectedTimerRaw)fail("保存状態が変わりました。");
+ const s=initial.setRaw===null?empty():validate(JSON.parse(initial.setRaw));
+ const timer=JSON.parse(initial.timerRaw??'{"schema_version":1,"active":null,"records":[]}');
+ const prepared=prepare(s,timer,request);writeSet(JSON.stringify(prepared));
+ let proposed;
+ try{
+  proposed=makeTimer(timer,request);
+  if(observe(prepared.intent.binding,proposed)!=="running")fail("開始記録が一致しません。");
+  writeTimer(JSON.stringify(proposed));
+ }catch(error){return {kind:"timer-unconfirmed",error};}
+ try{
+  const linked=recover(prepared,proposed);if(linked.kind!=="linked")fail("開始リンクが一致しません。");
+  writeSet(JSON.stringify(linked.state));return {kind:"started"};
+ }catch(error){return {kind:"started-link-pending",error};}
+}
+
+return {LIMITS,KEY,parsePaste,empty,validate,createSet,status,summarize,setDeferred,move,prepare,recover,cancelReservation,startTransaction};
+})();
+// A reusable view, deliberately without access to the timer store.
+// W3 supplies a writer-locked adapter and selection/return callback.
+function mountWorksets(root,adapter){
+ const el=(tag,txt,attrs={})=>{const n=document.createElement(tag);if(txt!==null)n.textContent=txt;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
+ const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.onclick=fn;return b;};
+ const add=(p,...xs)=>{p.append(...xs);return p;};
+ let snapshot,selected=null,preview=null,draft={title:'',paste:'',header:false},screen='list',busy=false,disposed=false;
+ const status=el('p','',{role:'status',class:'ws-message','aria-live':'polite'});
+ const body=el('div',null);
+ root.replaceChildren(body,status);
+ function message(s=''){status.textContent=s;}
+ const state=()=>snapshot.state;
+ function getSet(){return state().sets.find(s=>s.id===selected);}
+ async function refresh(){snapshot=await adapter.read();W.validate(snapshot.state);}
+ function show(which){screen=which;render();}
+ async function action(fn){
+  if(busy||disposed)return;busy=true;message();render();
+  try{await fn();}catch(e){message(e?.message||'操作できませんでした。');}
+  finally{busy=false;if(!disposed)render();}
+ }
+ function labelled(label,input){return add(el('label',null),el('span',label),input);}
+ function render(){
+  if(disposed||!snapshot)return;body.replaceChildren();
+  const head=el('div',null,{class:'ws-head'});
+  if(screen!=='list')head.append(button('‹ 一覧',()=>{preview=null;show('list')}));
+  head.append(el('h1',screen==='list'?'作業セット':screen==='import'?'作業を取り込む':screen==='preview'?'取り込み内容の確認':getSet()?.title||'作業セット'));
+  body.append(head);
+  if(screen==='list'){
+   body.append(button('＋ 作業セットを作る',()=>{draft={title:'',paste:'',header:false};preview=null;show('import')},{class:'ws-primary',id:'ws-new'}));
+   if(!state().sets.length)body.append(el('p','作業を1行ずつ貼り付けて、順番に計測できます。',{class:'ws-muted'}));
+   for(const s of state().sets){const summary=W.summarize(state(),snapshot.timer,s.id);
+    body.append(button(s.title+'　'+summary.done+'/'+summary.total+'件',()=>{selected=s.id;show('set')},{class:'ws-set','data-set':s.id}));}
+  }else if(screen==='import'){
+   const title=el('input',null,{id:'ws-title',maxlength:'200',placeholder:'例：文書確認'});title.value=draft.title;title.oninput=()=>draft.title=title.value;
+   const paste=el('textarea',null,{id:'ws-paste',rows:'7',maxlength:String(W.LIMITS.input),placeholder:'準備\t5\n確認\t10\n集計'});paste.value=draft.paste;paste.oninput=()=>draft.paste=paste.value;
+   const header=el('input',null,{id:'ws-header',type:'checkbox'});header.checked=draft.header;header.onchange=()=>draft.header=header.checked;
+   body.append(labelled('セット名',title),labelled('作業名、またはExcelの作業名＋分の2列',paste),add(el('label',null,{class:'ws-check'}),header,el('span','先頭行を見出しとして除外')));
+   body.append(button('内容を確認',()=>{try{preview=W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
+  }else if(screen==='preview'){
+   body.append(el('p',preview.rows.length+'件　見積設定済み '+preview.knownMinutes+'分　未見積 '+preview.unknown+'件'));
+   if(preview.errors.length){const errors=el('ul',null,{class:'ws-errors',id:'ws-errors'});for(const e of preview.errors)errors.append(el('li',(e.line?e.line+'行目：':'')+e.message));body.append(errors);}
+   if(!draft.title.trim())body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
+   const duplicate=state().sets.some(s=>s.items.length===preview.rows.length&&s.items.every((r,i)=>r.title===preview.rows[i].title&&r.estimateMinutes===preview.rows[i].estimateMinutes));
+   if(duplicate)body.append(el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'}));
+   const list=el('ol',null,{class:'ws-rows',id:'ws-preview-rows'});
+   for(const r of preview.rows)list.append(add(el('li',null),el('span',r.title),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'})));
+   body.append(list,button('修正する',()=>show('import'),{id:'ws-edit'}));
+   const confirm=button(duplicate?'別セットとして作成':'この内容で作成',()=>action(async()=>{
+    await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
+    if(preview.errors.length||!draft.title.trim())throw Error('取り込み内容を修正してください。');
+    const id=adapter.id();const next=W.createSet(state(),{setId:id,title:draft.title.trim(),rows:preview.rows,itemIds:preview.rows.map(()=>adapter.id()),now:adapter.now()});
+    await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
+   }),{class:'ws-primary',id:'ws-confirm'});confirm.disabled=busy||!!preview.errors.length||!draft.title.trim();body.append(confirm);
+  }else if(screen==='set'){
+   const s=getSet();if(!s){screen='list';render();return;}
+   const info=W.summarize(state(),snapshot.timer,s.id);
+   body.append(el('p',info.done+' / '+info.total+'件 完了　保留 '+info.deferred+'件',{id:'ws-count'}));
+   const progress=el('progress',null,{value:String(info.done),max:String(info.total),'aria-label':'完了件数'});body.append(progress,el('p','未完了の設定済み見積 '+info.knownMinutes+'分　未見積 '+info.unknown+'件',{class:'ws-muted'}));
+   const rows=el('ul',null,{class:'ws-rows',id:'ws-items'}),labels={pending:'未開始',deferred:'保留',running:'計測中',paused:'中断中',done:'完了',conflict:'要確認',reserved:'開始確認待ち'};
+   const editable=r=>['pending','deferred'].includes(r.status);
+   for(const [i,r] of info.rows.entries()){
+    const row=el('li',null,{'data-item':r.id}),line=el('div',null,{class:'ws-rowmain'});
+    line.append(el('span',r.title,{class:'ws-name'}),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'}),el('span',labels[r.status],{class:'ws-state'}));row.append(line);
+    const tools=el('div',null,{class:'ws-actions'});
+    if(r.status==='pending'){const select=button('選択',()=>action(async()=>{await refresh();if(W.status(state(),snapshot.timer,s.id,r.id)!=='pending'||snapshot.timer.active!==null)throw Error('作業の状態が変わりました。');await adapter.select({setId:s.id,itemId:r.id,title:r.title,estimateMinutes:r.estimateMinutes,revision:state().revision});}),{'data-act':'select',class:'ws-primary','aria-label':r.title+'を選択'});select.disabled=busy||snapshot.timer.active!==null||state().intent!==null;tools.append(select);}
+    if(editable(r)){
+     const update=fn=>action(async()=>{const next=fn();await adapter.commit(snapshot,next);await refresh();});
+     const defer=button(r.status==='deferred'?'保留解除':'保留',()=>update(()=>W.setDeferred(state(),snapshot.timer,s.id,r.id,r.status!=='deferred',adapter.now())),{'data-act':'defer','aria-label':r.title+'の'+(r.status==='deferred'?'保留解除':'保留')});
+     const up=button('↑',()=>update(()=>W.move(state(),snapshot.timer,s.id,r.id,i-1,adapter.now())),{'data-act':'up','aria-label':r.title+'を上へ'});
+     const down=button('↓',()=>update(()=>W.move(state(),snapshot.timer,s.id,r.id,i+1,adapter.now())),{'data-act':'down','aria-label':r.title+'を下へ'});
+     defer.disabled=busy||state().intent!==null;up.disabled=defer.disabled||!info.rows[i-1]||!editable(info.rows[i-1]);down.disabled=defer.disabled||!info.rows[i+1]||!editable(info.rows[i+1]);tools.append(defer,up,down);
+    }
+    row.append(tools);rows.append(row);
+   }
+   body.append(rows);
+   if(info.done===info.total)body.append(el('p','すべての作業が完了しました。',{role:'status'}));
+  }
+ }
+ let previewRevision=0;
+ const ready=refresh().then(()=>{if(adapter.openSet&&snapshot.state.sets.some(s=>s.id===adapter.openSet)){selected=adapter.openSet;screen='set';}render();}).catch(e=>message(e.message));
+ return {ready,refresh:()=>action(refresh),hasDraft:()=>busy||screen==='import'||screen==='preview',dispose:()=>{disposed=true;root.replaceChildren();}};
+}
+
 </script><script>
 "use strict";
 const C=makeCore(),$=id=>document.getElementById(id),key="time-estimate-checker.v1";
@@ -515,7 +734,7 @@ const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
 let layoutPhaseSent="", layoutGenerationSeen=0;
-function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;window.chrome.webview.postMessage("phase:"+phase);}}
+function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;window.chrome.webview.postMessage("phase:"+phase);}}
 if(directEntry)window.chrome.webview.addEventListener("message",e=>{
  const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
  if(!m||Number(m[2])<=layoutGenerationSeen)return;
@@ -579,6 +798,74 @@ function setupDirect(){
 const coordinatedWriter=(!isolatedDesktop||desktopDual)&&typeof navigator.locks?.request==="function";
 let writerBusy=false,writerHeld=false,writerPending=Promise.resolve();
 function writerIdle(){return writerPending;}
+
+// W3: desktop-only integration. The same writer lock protects timer + sidecar.
+// Until W4 backup/restore passes, block updating while any sidecar exists.
+let worksetsOpen=false,worksetsView=null,worksetDraft=null;
+const worksetsEnabled=directEntry&&coordinatedWriter;
+function worksetSnapshot(){
+ if(!worksetsEnabled||blocked||localStorage.getItem(key)!==raw)throw Error("記録の保存状態を確認してください。");
+ const setRaw=localStorage.getItem(W.KEY),s=setRaw===null?W.empty():W.validate(JSON.parse(setRaw));
+ return {state:s,timer:state,setRaw,timerRaw:raw};
+}
+function writeWorksets(expected,next){
+ if(!writerHeld||!worksetsEnabled)throw Error("保存ロックがありません。");
+ if(localStorage.getItem(W.KEY)!==expected)throw Error("作業セットが更新されました。再確認してください。");
+ W.validate(next);const value=JSON.stringify(next);localStorage.setItem(W.KEY,value);
+ if(localStorage.getItem(W.KEY)!==value)throw Error("作業セットの読戻しが一致しません。");
+ return value;
+}
+function lockedWorksets(action){
+ return new Promise((resolve,reject)=>{
+  if(writerBusy){reject(Error("保存処理中です。"));return;}
+  let ran=false;
+  withWriter(()=>{ran=true;try{resolve(action());}catch(e){reject(e);}});
+  writerIdle().then(()=>{if(!ran)reject(Error("別の画面の更新を確認してください。"));});
+ });
+}
+function recoverWorksets(){
+ if(!worksetsEnabled)return;
+ const snap=worksetSnapshot(),r=W.recover(snap.state,snap.timer);
+ if(r.kind==="linked")writeWorksets(snap.setRaw,r.state);
+ else if(r.kind!=="none")throw Error("未解決の作業開始予約があります。記録を確認してください。");
+}
+function worksetForRecord(id){
+ if(!worksetsEnabled||!id)return null;
+ try{const s=worksetSnapshot().state;return s.links.find(l=>l.recordId===id)||((s.intent?.binding.recordId===id)?s.intent.binding:null);}catch{return null;}
+}
+function leaveWorksets(){
+ worksetsOpen=false;worksetsView?.dispose();worksetsView=null;$("worksetsPanel").hidden=true;
+}
+function openWorksets(setId=null){
+ if(!worksetsEnabled||state.active||last||writerBusy)return;
+ if(worksetDraft){warn("選択中の作業を一覧へ戻してから開いてください。");return;}
+ if(worksetsOpen)return;
+ if($("title").value.trim()||$("directValue").value.trim()){if(!window.confirm("入力中の単発作業を破棄して作業セットを開きますか？"))return;$("title").value="";resetDirect();}
+ worksetsOpen=true;$("worksetsPanel").hidden=false;render();
+ worksetsView=mountWorksets($("worksetsRoot"),{
+  openSet:setId,read:async()=>worksetSnapshot(),id:()=>crypto.randomUUID(),now:()=>Date.now(),
+  commit:async(expected,next)=>lockedWorksets(()=>{const fresh=worksetSnapshot();if(fresh.setRaw!==expected.setRaw||fresh.timerRaw!==expected.timerRaw)throw Error("保存状態が変わりました。再確認してください。");writeWorksets(fresh.setRaw,next);}),
+  select:async(d)=>{const snap=worksetSnapshot();if(snap.state.revision!==d.revision||snap.timer.active||W.status(snap.state,snap.timer,d.setId,d.itemId)!=="pending")throw Error("作業の状態が変わりました。");worksetDraft=d;leaveWorksets();resetDirect();$("title").value=d.title;$("directValue").value=d.estimateMinutes===null?"":String(d.estimateMinutes);directDraft.duration=$("directValue").value;directHighlight();render();$("title").focus();}
+ });
+}
+function beginWorkset(now,e){
+ const snap=worksetSnapshot(),d=worksetDraft;
+ if(snap.state.revision!==d.revision)throw Error("作業セットが変更されました。一覧から選び直してください。");
+ const id=crypto.randomUUID(),request={setId:d.setId,itemId:d.itemId,recordId:id,operationId:crypto.randomUUID(),startedAt:now,adoptedEstimateMs:e,expectedRevision:d.revision};
+ const prepared=W.prepare(snap.state,state,request),preparedRaw=writeWorksets(snap.setRaw,prepared);
+ const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());
+ if(!save({...state,active})){warn("開始記録を確認できません。作業セットの予約は保持しました。");return;}
+ worksetDraft=null;last=null;
+ try{const r=W.recover(prepared,state);if(r.kind!=="linked")throw Error("リンク不一致");writeWorksets(preparedRaw,r.state);}catch{warn("計測は開始しました。作業セットの連携は再確認が必要です。");}
+ render();
+}
+function initWorksets(){
+ if(!worksetsEnabled)return;
+ $("worksetsClose").onclick=()=>{if(worksetsView?.hasDraft()&&!window.confirm("編集中の取り込みを破棄しますか？"))return;leaveWorksets();render();$("title").focus();};
+ $("worksetCancel").onclick=()=>{const id=worksetDraft?.setId;worksetDraft=null;$("title").value="";resetDirect();render();openWorksets(id);};
+ lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
+}
+
 function withWriter(action){
  if(writerBusy){warn("保存処理中です。もう一度操作してください。");return;}
  writerBusy=true;
@@ -594,7 +881,7 @@ function withWriter(action){
 }
 function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");if(desktopDual)window.chrome.webview.postMessage("records:changed");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
 function desktopHasDraft(){
- return !$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
+ return (directEntry&&(worksetDraft!==null||!!worksetsView?.hasDraft()))||!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
 }
 function desktopRefresh(discard=false){
  if(!desktopDual)return false;
@@ -609,6 +896,7 @@ function desktopRefresh(discard=false){
    $("retroPanel").hidden=true;$("retroToggle").setAttribute("aria-expanded","false");
    $("restorePanel").hidden=true;$("restoreToggle").setAttribute("aria-expanded","false");
    pendingImport=null;$("restoreFile").value="";$("restoreApply").disabled=true;
+   if(directEntry){worksetDraft=null;leaveWorksets();}
   }
   raw=value;state=next;blocked=false;
   if(last)last=state.records.find(r=>r.id===last.id)||null;
@@ -659,13 +947,14 @@ $("applyDeadline").onclick=()=>{const t=new Date($("deadline").value).getTime(),
 for(const [id,apply] of [["minutes","applyDuration"],["deadline","applyDeadline"]])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$(apply).click();}});
 document.addEventListener("click",e=>{if(!$("estimateBubble").hidden&&!$("estimateWrap").contains(e.target))closeBubble();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("estimateBubble").hidden){e.preventDefault();closeBubble(true);}});
-function begin(){if(state.active)return;const now=Date.now();if(directEntry){try{const d=directEstimate(now);selection=d.value===null?null:d;}catch(err){directError(err.message);$("directValue").focus();return;}}let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
+function begin(){if(state.active||worksetsOpen)return;const now=Date.now();if(directEntry){try{const d=directEstimate(now);selection=d.value===null?null:d;}catch(err){directError(err.message);$("directValue").focus();return;}}let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
+if(worksetDraft){try{beginWorkset(now,e);}catch(err){warn(err.message);}return;}
 const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());if(save({...state,active})){last=null;render();}}
 $("form").addEventListener("submit",e=>{e.preventDefault();if(directEntry&&(directComposing||$("setup").hidden))return;withWriter(begin);});
 function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer")){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
 $("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
 $("mini").onclick=()=>{if(directEntry){window.chrome.webview.postMessage("mini:cycle");return;}const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
-$("again").onclick=()=>{if(!directEntry)document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();resetDirect();render();$("title").focus();};
+$("again").onclick=()=>{const linked=worksetForRecord(last?.id);if(!directEntry)document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();resetDirect();render();if(linked)openWorksets(linked.setId);else $("title").focus();};
 function setHistory(open){closeBubble();closePeriod();$("historyPanel").hidden=!open;document.body.classList.toggle("history-open",open);$("historyToggle").setAttribute("aria-expanded",String(open));$("historyToggle").textContent=open?"タイマー":"履歴・分析";$("activeNotice").hidden=!state.active;if(open){renderHistory();$("analysisHeading").focus({preventScroll:true});}else $("historyToggle").focus({preventScroll:true});window.scrollTo(0,0);}
 $("historyToggle").onclick=()=>setHistory($("historyPanel").hidden);$("closeHistory").onclick=()=>setHistory(false);
 document.querySelectorAll("[data-analysis-jump]").forEach(b=>b.onclick=()=>{const target=$(b.dataset.analysisJump);if(!target)return;const heading=target.querySelector("h3");heading.focus({preventScroll:true});(b.dataset.analysisJump==="overview"?$("analysisNav"):target).scrollIntoView({block:"start",behavior:"auto"});});
@@ -766,7 +1055,7 @@ let renderedResult=null;
 function resultTime(ms){if(ms===0)return "0秒";if(ms<60000)return ms<1000?"1秒未満":Math.floor(ms/1000)+"秒";if(ms<3600000)return (Math.round(ms/6000)/10)+"分";const total=Math.round(ms/60000),hours=Math.floor(total/60),minutes=total%60;return hours+"時間"+(minutes?minutes+"分":"");}
 function resultLine(label,value,pct,plan,d){const row=node("div",null,"result-line");row.append(node("span",label,"result-label"),node("strong",resultTime(value)));const track=node("div",null,"result-track"),fill=node("div",null,"result-fill");track.setAttribute("aria-hidden","true");fill.style.width=pct+"%";if(plan)fill.classList.add("result-plan");else{const work=node("span",null,"result-segment result-work");work.style.width=d.workPct+"%";fill.append(work);if(d.pausePct>0){const pause=node("span",null,"result-segment result-pause");pause.style.width=d.pausePct+"%";fill.append(pause);}}track.append(fill);row.append(track);return row;}
 function renderResult(r){if(renderedResult===r)return;const fresh=renderedResult?.id!==r.id;renderedResult=r;const d=C.resultData(r),box=$("summary");box.classList.remove("result-reveal");box.replaceChildren();if(r.title)box.append(node("p",r.title,"result-task"));const hero=node("div",null,"result-hero"),actual=node("div",resultTime(d.actual),"result-actual");const label=node("small","実際の時間");actual.append(label);hero.append(actual);if(d.ratio!==null){const status=node("div",null,"result-status");status.append(node("small","想定時間の"),node("span",ratioText(d.ratio),"result-ratio"),node("small",d.difference>0?"見積もりより長く":d.difference<0?"見積もりより短く":"見積もりどおり"));const natural=C.naturalRatio(d.ratio);if(natural)status.append(node("small",natural,"result-natural"));hero.append(status);}box.append(hero,makeBudget(d.estimate,d.actual));const detail=node("details",null,"result-chart-detail");detail.append(node("summary","時間の内訳"));const chart=node("div",null,"result-chart");if(d.estimate!==null)chart.append(resultLine("見積もり",d.estimate,d.estimatePct,true,d));chart.append(resultLine("実績",d.actual,d.actualPct,false,d));detail.append(chart);box.append(detail);if(d.pause>0){const keys=node("div",null,"result-breakdown");for(const [name,val,cls] of [["実作業",d.work,"result-work"],["中断",d.pause,"result-pause"]]){const key=node("span");key.append(node("i",null,"result-key "+cls),document.createTextNode(name+" "+resultTime(val)));keys.append(key);}box.append(keys);}else if(d.pause===null)box.append(node("p","実作業・中断の内訳は不明","result-note"));if(d.estimate===null)box.append(node("p","見積もりなし","result-note"));else if(d.difference!==0)box.append(node("p",resultTime(Math.abs(d.difference))+(d.difference>0?" 超過":" 早く完了"),"result-note"));if(fresh){void box.offsetWidth;box.classList.add("result-reveal");}}
-function render(){const a=state.active;$("setup").hidden=!!a||!!last;$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();sendLayoutPhase();}
+function render(){const a=state.active;$("setup").hidden=!!a||!!last||worksetsOpen;$("worksetContext").hidden=!worksetDraft;$("worksetContextText").textContent=worksetDraft?"作業セットの項目":"";$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();sendLayoutPhase();}
 let backtestRecords=null,backtestCache=null;
 const trialPrefix="time-estimate-checker.prediction-trial.v1.";
 function readTrials(){
@@ -922,6 +1211,7 @@ function prepareUpdateBackup(){
  const fail=reason=>({ok:false,reason});
  try{
    if(writerBusy)return fail("記録の保存処理が終わってから更新してください。");
+   if(localStorage.getItem(W.KEY)!==null||worksetsOpen||worksetDraft)return fail("作業セットのバックアップ対応が完了するまで更新できません。");
    if(blocked||localStorage.getItem(key)!==raw)return fail("保存状態が変わりました。再読み込みしてください。");
    if(state.active)return fail("計測を完了してから更新してください。");
    if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport))return fail("編集中の記録・取り込みを完了するか閉じてください。");
@@ -963,6 +1253,7 @@ if(desktopDual){
  }else{
   $("historyToggle").onclick=()=>window.chrome.webview.postMessage("analysis:open");
   setupDirect();
+  initWorksets();
   document.addEventListener("keydown",e=>{if(e.isComposing||e.repeat)return;if(e.ctrlKey&&e.key.toLowerCase()==="m"){e.preventDefault();window.chrome.webview.postMessage("mini:cycle");}else if(e.key==="F10"&&document.body.classList.contains("mini")){e.preventDefault();window.chrome.webview.postMessage("mini:menu");}});
  }
 }
