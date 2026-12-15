@@ -508,6 +508,13 @@ internal sealed class TimerWindow : RoundedWindow
                 document.getElementById('form').requestSubmit();
                 """);
             await WaitTrue(core,"!writerBusy && state.active?.title==='synthetic dual timer' && state.active.initialEstimateMs===420000");
+            // Mode changes are a local display preference, never a timing mutation.
+            await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
+            await core.ExecuteScriptAsync("window.tecModeTestRaw=localStorage.getItem(key);document.getElementById('clock').click()");
+            await WaitTrue(core,"timerMode==='down' && localStorage.getItem(timerModeKey)==='down' && document.getElementById('timerLabel').textContent==='残り時間' && localStorage.getItem(key)===window.tecModeTestRaw");
+            await core.ExecuteScriptAsync("document.getElementById('clock').click()");
+            await WaitTrue(core,"timerMode==='up' && localStorage.getItem(timerModeKey)==='up' && localStorage.getItem(key)===window.tecModeTestRaw");
+            await WaitTrue(core,"(()=>{const a=budgetGeometry(600000,0),b=budgetGeometry(600000,720000),c=budgetGeometry(600000,3600000);return a.within===0 && b.ratio===1.2 && b.over>0 && c.marker>0 && c.marker<20 && Math.abs(c.within+c.over-100)<0.001 && !budgetGeometry(null,1000).known;})()");
             if(!await AutoArchiveAsync())throw new IOException("active JSON mirror failed");
             using(var activeDoc=JsonDocument.Parse(File.ReadAllText(archive.CurrentPath)))
                 if(activeDoc.RootElement.GetProperty("active").GetProperty("title").GetString()!="synthetic dual timer")throw new IOException("active JSON mirror contents");
@@ -525,8 +532,10 @@ internal sealed class TimerWindow : RoundedWindow
             await core.ExecuteScriptAsync("document.getElementById('mini').click()");
             for(int i=0;i<30&&!mini;i++)await Task.Delay(100);
             if(!mini)throw new InvalidOperationException("compact not entered");
+            await WaitTrue(core,"(()=>{const g=document.querySelector('#bar .time-budget-track').getBoundingClientRect();return g.width>0&&g.height>0&&g.left>=0&&g.right<=innerWidth&&g.bottom<=innerHeight;})()");
             await CycleCompactAsync();
             await WaitTrue(core,"document.body.classList.contains('micro')");
+            await WaitTrue(core,"(()=>{const g=document.querySelector('#bar .time-budget-track').getBoundingClientRect(),a=document.querySelector('#running .actions').getBoundingClientRect();return g.width>0&&g.height>0&&g.top>=a.bottom&&g.right<=innerWidth&&g.bottom<=innerHeight;})()");
             await WaitTrue(core,"getComputedStyle(document.querySelector('#pause .pause-icon')).display==='block' && getComputedStyle(document.querySelector('#pause .resume-icon')).display==='none' && getComputedStyle(document.querySelector('#finish .micro-icon')).display==='block'");
             await core.ExecuteScriptAsync("document.getElementById('pause').click()");
             await WaitTrue(core,"!writerBusy && state.active?.status==='paused' && document.getElementById('pause').getAttribute('aria-label')==='再開' && getComputedStyle(document.querySelector('#pause .resume-icon')).display==='block'");
@@ -537,6 +546,10 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
             RefreshChrome(false);
             await WaitTrue(core,"(()=>{const b=document.getElementById('again').getBoundingClientRect(),h=document.querySelector('#result .result-hero').getBoundingClientRect();return b.bottom<=innerHeight&&b.right<=innerWidth&&b.width>0&&b.height>0&&h.bottom<=b.top;})()");
+            await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.width>0&&g.height>0&&g.left>=0&&g.right<=b.left&&g.bottom<=innerHeight;})()");
+            RefreshChrome(true);
+            await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.height>0&&g.right<=b.left&&g.bottom<=innerHeight&&b.bottom<=innerHeight;})()");
+            RefreshChrome(false);
             await core.ExecuteScriptAsync("document.getElementById('again').click()");
             await WaitTrue(core,"!document.body.classList.contains('mini')&&!document.body.classList.contains('micro')&&!document.getElementById('setup').hidden");
             for(int i=0;i<30&&mini;i++)await Task.Delay(100);
