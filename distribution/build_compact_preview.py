@@ -1,4 +1,4 @@
-"""Hosted-only build of actual 0.6.14 and acceptance from reviewed 0.6.13 source.
+"""Hosted-only build of actual 0.6.15 and acceptance from reviewed 0.6.13 source.
 No production signature or publication. Reuses exact reviewed AF offline kit.
 """
 import json
@@ -32,7 +32,7 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     local=Path(os.environ["LOCALAPPDATA"])
     p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id=APP_ID,
-           installer_guid=GUID,version="0.6.14",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+           installer_guid=GUID,version="0.6.15",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     w.validate_profile(p)
     managed=local/APP_ID/"managed"
     install=local/"Programs"/"TEC custom evaluation install"
@@ -143,7 +143,7 @@ def main():
                 code="[Code]\n"
                 assert text.count(code)==1
                 text=text.replace(code,code+"function CreateRecordsShortcut: Boolean;\nbegin\n  Result := not FileExists(ExpandConstant('{app}\\記録フォルダー.lnk'));\nend;\n")
-                if version in ("0.6.13","0.6.14"):
+                if version in ("0.6.13","0.6.15"):
                     # The registry is the authoritative registered install path.
                     # No uninstall, no new directory and no forced process kill.
                     text=text.replace("DisableDirPage=no","DisableDirPage=auto\nUsePreviousAppDir=yes\nUsePreviousTasks=yes")
@@ -237,33 +237,52 @@ def main():
         # Exercise the app-only update first, with the same worker used by
         # the already-installed preview. Do not require a new Setup.
         worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256",digest(b[1]),"--confirm")
-        assert state()["active"]=="0.6.14" and state()["previous"]=="0.6.13"
+        assert state()["active"]=="0.6.15" and state()["previous"]=="0.6.13"
         assert (install/"記録フォルダー.lnk").is_file()
         assert digest(install/"af-preview-feed.exe")==digest(os.environ["TEC_FROZEN_FEED"])
         run([install/"af-preview-feed.exe","--help"],timeout=30)
-        run([app("0.6.14"),"--smoke-restart-finish",f1],timeout=35)
-        run([app("0.6.14"),"--smoke-dual-desktop"],timeout=90)
-        run([app("0.6.14"),"--af-update-request-smoke"],expected=44881,timeout=90)
+        run([app("0.6.15"),"--smoke-restart-finish",f1],timeout=35)
+        run([app("0.6.15"),"--smoke-dual-desktop"],timeout=90)
+        run([app("0.6.15"),"--af-update-request-smoke"],expected=44881,timeout=90)
         install_setup(new)
-        assert state()["active"]=="0.6.14"
+        assert state()["active"]=="0.6.15"
         f2=fixture()
-        run([app("0.6.14"),"--smoke-restart-start",f2],timeout=35)
+        run([app("0.6.15"),"--smoke-restart-start",f2],timeout=35)
         worker(install/"app-dist.json","rollback","--confirm")
         assert state()["active"]=="0.6.13"
         run([app("0.6.13"),"--smoke-restart-finish",f2],timeout=35)
+        # Exercise real AF worker version selection around a prepared work-set
+        # journal, not just two standalone executable builds.
+        worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256",digest(b[1]),"--confirm")
+        assert state()["active"]=="0.6.15" and state()["previous"]=="0.6.13"
+        f3=fixture()
+        run([app("0.6.15"),"--smoke-worksets-start",f3],timeout=90)
+        ws_backup=f3/"worksets.local.json"
+        prepared_hash=digest(ws_backup)
+        worker(install/"app-dist.json","rollback","--confirm")
+        assert state()["active"]=="0.6.13"
+        run([app("0.6.13"),"--smoke-restart-finish",f3],timeout=35)
+        assert digest(ws_backup)==prepared_hash
+        worker(b[0],"apply","--manifest",b[1],"--archive",b[2],"--trusted-manifest-sha256",digest(b[1]),"--confirm")
+        assert state()["active"]=="0.6.15"
+        run([app("0.6.15"),"--smoke-worksets-verify",f3],timeout=90)
+        recovered=json.loads(ws_backup.read_text(encoding="utf-8"))
+        assert recovered["worksets"]["intent"] is None and len(recovered["worksets"]["links"])==1
+        assert recovered["timer"]["records"][0]["id"]=="fixture-record"
+        assert digest(ws_backup)!=prepared_hash
         assert canary.read_bytes()==b"synthetic-canary"
         uninstall()
-        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.14").is_file()
+        assert canary.read_bytes()==b"synthetic-canary" and app("0.6.15").is_file()
         # Fresh install is a separate disposable hosted case. Only the exact
         # test-created managed namespace is removed, never the app data root.
         assert managed.parent==local/APP_ID and managed.parent.is_dir()
         assert not any(x.is_symlink() for x in managed.parent.rglob("*"))
         shutil.rmtree(managed.parent)
         install_setup(new,first=True)
-        assert state()["active"]=="0.6.14"
+        assert state()["active"]=="0.6.15"
         uninstall()
         assert canary.read_bytes()==b"synthetic-canary"
-        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.14.exe")
+        shutil.copy2(new[0],deliver/"TimeEstimateChecker-Preview-Setup-0.6.15.exe")
         shutil.copy2(b[1],deliver/"manifest.json")
         shutil.copy2(b[2],deliver/b[2].name)
         shutil.copy2(notice,deliver/"AF-WINDOWS-MIT.txt")
@@ -271,10 +290,10 @@ def main():
         evidence={"mode":"owner-only-unsigned-preview","app_commit":git(ROOT,"rev-parse","HEAD"),
                   "previous_owner_source":OLD_PIN,"kit_commit":git(KIT,"rev-parse","HEAD"),
                   "app_only_notice_files":sorted(app_notice_names),"setup_sha256":digest(new[0]),"manifest_sha256":digest(b[1]),"zip_sha256":digest(b[2]),"zip_size":b[2].stat().st_size,
-                  "passed":["fresh Setup","0.6.13 rebuilt exact-source fixture to 0.6.14 app-only worker upgrade, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
+                  "passed":["fresh Setup","0.6.13 rebuilt exact-source fixture to 0.6.15 app-only worker upgrade, custom path preserved","running launcher mutex blocks Setup without changing old files","wrong trusted digest refused",
                             "paused record compatibility both directions","two actual WebView2 windows, micro alpha/hide/restore and pause/resume icons, floating result, selection CSS, tray icon, RSA approval rejection, JSON mirror",
-                            "update exit code","same-version Setup reinstall retains active","rollback","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
-                  "not_tested":["physical Windows","actual online update click","signed channel and real online release","same-version damaged payload repair"]}
+                            "update exit code","same-version Setup reinstall retains active","rollback","actual AF worker apply-rollback-reapply around prepared work-set journal, matching record and missing-sidecar restore","uninstall data canary","AF preview CLI help","compiled launcher process exits, missing request, successful/failed apply and wrong digest (stand-in worker)"],
+                  "not_tested":["physical owner Windows","actual online update click","signed channel and real online release","same-version damaged payload repair","forced power loss / filesystem durability"]}
         (deliver/"evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
         print(json.dumps(evidence,indent=2))
 if __name__=="__main__":
