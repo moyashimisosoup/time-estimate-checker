@@ -196,6 +196,10 @@ internal sealed class TimerWindow : RoundedWindow
         compactSize=AddChrome("","表示サイズを切り替える（Ctrl+M）",()=>_ = CycleCompactAsync(),"size");
         compactSize.Visible=false;
         AddContent(view);
+        // Give the timer's editor the initial native focus, not the first
+        // chrome button (Close). DOM focus alone cannot select the host HWND.
+        // Keep all chrome buttons tabbable and do not steal focus on navigation.
+        if(UsesLayout)ActiveControl=view;
         archiveTimer.Tick += async (_,_)=>await AutoArchiveAsync();
         ResizeEnd += (_,_)=>RememberPlacement();
         FormClosing += CheckCloseAsync;
