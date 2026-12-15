@@ -498,6 +498,7 @@ internal sealed class TimerWindow : RoundedWindow
             }
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
             PreviewApproval.SelfTest();
+            InlineUpdate.PreviewPolicySelfTest();
             string expectedSurface=RoundedWindow.Dark?"rgb(29, 42, 61)":"rgb(255, 255, 255)";
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await core.ExecuteScriptAsync("""
