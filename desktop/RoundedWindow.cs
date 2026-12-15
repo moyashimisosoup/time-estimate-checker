@@ -14,7 +14,7 @@ internal class RoundedWindow : Form
     internal static Color Muted => Dark ? Color.FromArgb(207,234,224) : Color.FromArgb(47,74,99);
     internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
     private readonly System.Windows.Forms.Timer revealTimer=new(){Interval=100};
-    private bool autoHide, keyboardReveal;
+    private bool autoHide, keyboardReveal, glass;
     private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
     private static bool ReadDark()
@@ -80,6 +80,12 @@ internal class RoundedWindow : Form
         private readonly string label;
         internal ChromeButton(string kind,string text){this.kind=kind;label=text;RebuildIcon();}
         internal void UseCompact(bool compact){Text=compact?"":label;AutoSize=!compact&&label.Length>0;if(!AutoSize)Size=MinimumSize;}
+        internal void UseGlass(bool enabled)
+        {
+            int side=Math.Max(24,(int)Math.Round((enabled?26:34)*DeviceDpi/96d));
+            MinimumSize=new Size(side,side);
+            if(!AutoSize)Size=MinimumSize;
+        }
         protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);RebuildIcon();}
         private void RebuildIcon()
         {
@@ -122,11 +128,23 @@ internal class RoundedWindow : Form
         if(compact){RefreshChrome(Bounds.Contains(Cursor.Position));revealTimer.Start();}
         else{revealTimer.Stop();RefreshChrome(true);}
     }
+    // WinForms alpha is a whole-window blend, not a transparent WebView.
+    // Restore full opacity before interactive controls are used.
+    protected void SetGlass(bool enabled)
+    {
+        glass=enabled;
+        Padding=new Padding(enabled?1:5);
+        chrome.Height=Math.Max(24,(int)Math.Round((enabled?28:36)*DeviceDpi/96d));
+        foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseGlass(enabled);
+        RefreshChrome(!autoHide||Bounds.Contains(Cursor.Position)||keyboardReveal);
+    }
     internal bool ChromeShown=>chrome.Visible;
     internal void RefreshChrome(bool show)
     {
         if(!autoHide)show=true;
         if(chrome.Visible!=show)chrome.Visible=show;
+        double opacity=glass&&!show?0.78:1.0;
+        if(Math.Abs(Opacity-opacity)>0.001)Opacity=opacity;
     }
     protected void RevealChromeFromKeyboard()
     {
