@@ -623,7 +623,7 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
-            if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome)throw new InvalidOperationException("rounded timer shell");
+            if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
             using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
@@ -635,7 +635,21 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"(()=>{const s=document.getElementById('setup'),b=document.querySelector('#form button[type=submit]').getBoundingClientRect();return getComputedStyle(s).borderTopWidth==='0px'&&getComputedStyle(s).boxShadow==='none'&&b.bottom<=innerHeight&&b.width>0;})()");
             await core.ExecuteScriptAsync("""
-                document.getElementById('title').value='synthetic dual timer';
+                const title=document.getElementById('title'), list=document.getElementById('titleChoices'), dl=document.getElementById('titles');
+                const assert=(v,m)=>{if(!v)throw Error(m);};
+                const key=(k,extra={})=>title.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...extra}));
+                for(const name of ['synthetic alpha','synthetic beta','other']){const option=document.createElement('option');option.value=name;dl.append(option);}
+                title.focus();title.value='synthetic';title.dispatchEvent(new Event('input',{bubbles:true}));
+                assert(!title.hasAttribute('list')&&title.getAttribute('role')==='combobox'&&!list.hidden&&list.children.length===2,'local title suggestions');
+                key('ArrowDown');assert(title.getAttribute('aria-activedescendant')===list.children[0].id,'suggestion arrow');
+                key('Escape');assert(list.hidden&&title.value==='synthetic'&&document.activeElement===title,'suggestion escape');
+                title.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+                key('Enter',{isComposing:true});assert(document.activeElement===title&&list.hidden,'suggestion IME');
+                title.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+                key('ArrowDown');key('ArrowDown');key('Enter');
+                assert(list.hidden&&title.value==='synthetic beta'&&document.activeElement.id==='directValue'&&!state.active,'suggestion selection');
+                dl.replaceChildren();
+                title.value='synthetic dual timer';
                 document.getElementById('title').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
                 if(document.activeElement.id!=='directValue')throw Error('title Enter focus');
                 const keyEvent=(k,repeat=false)=>new KeyboardEvent('keydown',{key:k,repeat,bubbles:true,cancelable:true});
