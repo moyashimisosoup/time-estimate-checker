@@ -269,6 +269,27 @@ body.desktop-direct #directPresets button[aria-pressed=true]{background:var(--so
 body.desktop-direct #directPresets button:focus-visible{outline:2px solid #5B91A3;outline-offset:2px}
 body.desktop-direct #directError{margin:0;color:var(--over);font-size:12px}
 body.desktop-direct #form>.primary{width:auto;justify-self:end;min-width:88px;min-height:42px;padding:8px 20px;border-radius:999px}
+
+/* U3: one surface, not a webpage inside a window. Preserve pocket timer geometry. */
+body.desktop-direct:not(.mini):not(.history-open) main{max-width:none;padding:9px 12px}
+body.desktop-direct:not(.mini):not(.history-open) #setup,
+body.desktop-direct:not(.mini):not(.history-open) #running,
+body.desktop-direct:not(.mini):not(.history-open) #result{border:0;box-shadow:none;background:transparent;border-radius:0;padding:4px 6px}
+body.desktop-direct:not(.mini):not(.history-open) #form{display:grid;gap:10px}
+body.desktop-direct #directMode{border:0;background:transparent;border-radius:999px;color:var(--muted)}
+body.desktop-direct #directMode:hover,body.desktop-direct #directMode:focus-visible{background:var(--soft);color:var(--ink)}
+body.desktop-direct #directPresets button{border-radius:999px;background:transparent;padding:4px 9px}
+body.desktop-direct #directPresets button:hover,body.desktop-direct #directPresets button[aria-pressed=true]{background:var(--soft)}
+body.desktop-direct #directPresets{gap:5px}
+body.desktop-direct:not(.micro) #running .actions button{border-radius:999px;box-shadow:none}
+body.desktop-direct:not(.micro) #pause{background:transparent;border-color:var(--line)}
+body.desktop-direct:not(.micro) #pause:hover,body.desktop-direct:not(.micro) #pause:focus-visible{background:var(--soft)}
+body.desktop-direct:not(.mini) #running #mini{border:0;background:transparent;min-height:30px;padding:4px 8px;font-size:12px}
+body.desktop-direct:not(.mini) #running #mini::before{content:"";display:inline-block;width:12px;height:9px;margin-right:5px;border:1px solid currentColor;border-radius:2px;box-shadow:inset -3px -2px 0 var(--soft);vertical-align:baseline}
+body.desktop-direct:not(.mini) #running #mini:hover{background:var(--soft)}
+body.desktop-direct:not(.mini) #running .timer-readout{margin:2px 0}
+body.desktop-direct:not(.mini) #running .actions{margin-top:12px}
+body.desktop-direct:not(.mini) #running #clock{margin:4px 0;font-size:clamp(36px,15vw,58px)}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
