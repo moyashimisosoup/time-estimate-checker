@@ -187,6 +187,66 @@ body.desktop-timer.micro #result .result-ratio{font-size:13px;line-height:1.1}
 body.desktop-timer.micro #result .result-actual small,body.desktop-timer.micro #result .result-status small{font-size:9px;line-height:1.1}
 body.desktop-timer.micro #result #again{right:4px;bottom:4px;border-radius:999px}
 body.desktop-timer.micro #message:not(:empty){margin:1px 3px;font-size:10px}
+/* Shared time-budget visualization: elapsed wall time, never task completion. */
+:root{--budget-over:#a87845}
+@media(prefers-color-scheme:dark){:root{--budget-over:#d9ac73}}
+#running #clock{display:block;width:100%;padding:0;border:0;background:transparent;box-shadow:none;color:var(--ink);min-height:0;cursor:pointer}
+#running #clock.over{color:var(--budget-over)}
+#running #clock[aria-disabled=true]{cursor:default}
+#running #clock.bounce{animation:none;transform:none}
+.timer-readout{min-width:0;text-align:center}
+#running #timerLabel{font-size:11px;line-height:1.25}
+.time-budget{min-width:0;width:100%;margin:12px 0 7px}
+.time-budget-track{position:relative;display:flex;height:9px;overflow:hidden;border-radius:999px;background:var(--line)}
+.time-budget-track .budget-within,.time-budget-track .budget-excess{position:absolute;left:0;top:0;height:100%;background:var(--blue);width:0}
+.time-budget-track .budget-excess{background:var(--budget-over)}
+.time-budget-track .budget-marker{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.75;transform:translateX(-1px)}
+.time-budget-caption{display:flex;justify-content:space-between;gap:4px;align-items:center;color:var(--muted);font-size:11px;line-height:1.3;margin:4px 0 0}
+.time-budget-caption span:last-child{text-align:right}
+.time-budget[data-unestimated=true] .time-budget-track{display:none}
+#result .time-budget{margin:8px 0}
+#result .result-chart-detail{margin:8px 0 0;font-size:12px;color:var(--muted)}
+#result .result-chart-detail summary{cursor:pointer}
+#result .result-chart-detail .result-chart{margin:8px 0}
+#result .result-hero{align-items:center}
+#result .result-task{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.mini #running #bar{display:block}
+body.mini #running #bar[data-unestimated=true]{display:none}
+body.desktop-timer.mini #running>.row:first-child{display:none}
+body.desktop-timer.mini #running #timerLabel{display:block;font-size:10px}
+body.desktop-timer.mini #running .time-budget{margin:4px 0}
+body.desktop-timer.mini #running .time-budget-track{height:6px}
+body.desktop-timer.mini .time-budget-caption{font-size:10px;margin-top:2px}
+body.desktop-timer.mini #result{padding:3px 7px}
+body.desktop-timer.mini #result h2{font-size:12px;margin:0}
+body.desktop-timer.mini #result h2 svg{width:14px;height:14px}
+body.desktop-timer.mini #result .result-hero{margin:3px 0;gap:4px;flex-wrap:nowrap}
+body.desktop-timer.mini #result .result-actual{font-size:24px;line-height:1.1;white-space:nowrap}
+body.desktop-timer.mini #result .result-actual small{font-size:10px}
+body.desktop-timer.mini #result .result-status .result-ratio{font-size:17px;line-height:1.1}
+body.desktop-timer.mini #result .result-status small{font-size:10px;line-height:1.1}
+body.desktop-timer.mini #result .result-task,body.desktop-timer.mini #result .result-natural,body.desktop-timer.mini #result .result-note,body.desktop-timer.mini #result .result-chart-detail,body.desktop-timer.mini #result .result-breakdown{display:none}
+body.desktop-timer.mini #result .time-budget{margin:4px 0}
+body.desktop-timer.mini #result .time-budget-track{height:6px}
+body.desktop-timer.mini #result #again{min-height:30px;margin-top:5px;padding:4px 10px;font-size:12px}
+body.desktop-timer.micro #running{grid-template-columns:minmax(0,1fr) auto;gap:3px;padding:2px 4px}
+body.desktop-timer.micro #running .timer-readout{grid-column:1;grid-row:1}
+body.desktop-timer.micro #running .actions{grid-column:2;grid-row:1}
+body.desktop-timer.micro #running #bar{grid-column:1/-1;grid-row:2;margin:0}
+body.desktop-timer.micro #running #timerLabel{font-size:9px;line-height:1}
+body.desktop-timer.micro #running #clock{font-size:23px;line-height:1.05;margin:0}
+body.desktop-timer.micro #running #clock.long-time{font-size:17px}
+body.desktop-timer.micro .time-budget-track{height:5px}
+body.desktop-timer.micro .time-budget-caption{font-size:9px;line-height:1.1}
+body.desktop-timer.micro #result{padding:2px 5px 3px}
+body.desktop-timer.micro #result h2{font-size:10px;line-height:1}
+body.desktop-timer.micro #result .result-hero{margin:2px 0 4px;gap:3px}
+body.desktop-timer.micro #result .result-actual{font-size:19px}
+body.desktop-timer.micro #result .result-status .result-ratio{font-size:13px}
+body.desktop-timer.micro #result .result-status small,body.desktop-timer.micro #result .result-actual small{font-size:9px}
+body.desktop-timer.micro #result .time-budget{width:calc(100% - 32px);margin:3px 0 0}
+body.desktop-timer.micro #result #again{position:fixed;right:4px;bottom:4px;width:27px;height:27px;min-height:27px;padding:0;margin:0}
+@media(prefers-reduced-motion:no-preference){.time-budget-track .budget-within,.time-budget-track .budget-excess,.time-budget-track .budget-marker{transition:width .2s linear,left .2s linear}}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
 <section id="setup" class="panel"><form id="form" novalidate>
@@ -202,7 +262,7 @@ body.desktop-timer.micro #message:not(:empty){margin:1px 3px;font-size:10px}
 <div id="deadlineEditor" hidden><label class="editor-label" for="deadline">完了予定日時</label><input id="deadline" type="datetime-local"><div class="editor-actions"><button type="button" data-back>戻る</button><button type="button" class="primary" id="applyDeadline">決定</button></div></div>
 <p id="estimateError" class="error" role="status" hidden></p></div></div>
 <button class="primary" type="submit">開始</button></form></section>
-<section id="running" class="panel" hidden><div class="row split"><div class="task" id="task"></div><button id="mini" type="button" aria-pressed="false">小さく</button></div><div class="center muted" id="timerLabel"></div><div class="timer" id="clock"></div><div class="bar" id="bar"><span id="progress"></span></div><div class="row split muted" id="details"><span id="elapsed"></span><span id="planned"></span></div><div class="actions"><button id="pause" title="中断" aria-label="中断"><span class="micro-label">中断</span><svg class="micro-icon pause-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg><svg class="micro-icon resume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></button><button id="finish" class="primary" title="完了" aria-label="完了"><span class="micro-label">完了</span><svg class="micro-icon " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div></section>
+<section id="running" class="panel" hidden><div class="row split"><div class="task" id="task"></div><button id="mini" type="button" aria-pressed="false">小さく</button></div><div class="timer-readout"><button type="button" class="timer" id="clock" title="経過時間・残り時間を切り替え" aria-label="経過時間・残り時間を切り替え"></button><div class="center muted" id="timerLabel"></div></div><div class="time-budget" id="bar" role="img"><div class="time-budget-track"><span class="budget-within" id="progress"></span><span class="budget-excess"></span><span class="budget-marker"></span></div><div class="time-budget-caption"><span class="budget-target"></span><span class="budget-ratio"></span></div></div><div class="row split muted" id="details"><span id="elapsed"></span><span id="planned"></span></div><div class="actions"><button id="pause" title="中断" aria-label="中断"><span class="micro-label">中断</span><svg class="micro-icon pause-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg><svg class="micro-icon resume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></button><button id="finish" class="primary" title="完了" aria-label="完了"><span class="micro-label">完了</span><svg class="micro-icon " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div></section>
 <section id="result" class="panel" hidden><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7 5.5-5.7"/></svg>記録しました</h2><div id="summary" aria-live="polite"></div><button class="primary" id="again" type="button" title="次の作業" aria-label="次の作業"><span class="micro-label">次の作業</span><svg class="micro-icon " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5"/></svg></button></section>
 <section id="historyPanel" class="panel" hidden><div class="dash-head"><h2 id="analysisHeading" tabindex="-1">時間の分析</h2><button id="closeHistory" type="button">タイマーへ戻る</button></div><p id="activeNotice" class="history-note" hidden>計測中の作業があります。タイマーは継続しています。</p>
 <nav id="analysisNav" class="analysis-nav" aria-label="分析内の移動"><button type="button" data-analysis-jump="overview">概要</button><button type="button" data-analysis-jump="patterns">傾向</button><button type="button" data-analysis-jump="forecast">予測</button><button type="button" data-analysis-jump="archive">記録管理</button></nav>
@@ -454,7 +514,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("estimateBubble"
 function begin(){if(state.active)return;const now=Date.now();let e=selection===null?null:selection.kind==="duration"?selection.value*60000:selection.value-now;if(e!==null&&(!Number.isFinite(e)||e<=0||e>10080*60000)){warn("完了予定時刻を選び直してください。");openBubble();return;}closeBubble();
 const id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const active=C.start(id,$("title").value,e,now,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(now).getTimezoneOffset());if(save({...state,active})){last=null;render();}}
 $("form").addEventListener("submit",e=>{e.preventDefault();withWriter(begin);});
-function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer"&&document.body.classList.contains("micro"))){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
+function act(type){if(!state.active)return;try{const next=C.transition(state.active,type,Date.now());const complete=type==="complete";if(save({...state,active:complete?null:next,records:complete?[next,...state.records]:state.records})){if(complete){last=next;if(!(desktopDual&&desktopRole==="timer")){document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";}}render();}}catch(e){warn(e.message);}}
 $("pause").onclick=()=>withWriter(()=>act(state.active?.status==="paused"?"resume":"pause"));$("finish").onclick=()=>withWriter(()=>act("complete"));
 $("mini").onclick=()=>{const yes=document.body.classList.toggle("mini");if(!yes)document.body.classList.remove("micro");$("mini").textContent=yes?"戻す":"小さく";$("mini").setAttribute("aria-pressed",String(yes));};
 $("again").onclick=()=>{document.body.classList.remove("mini","micro");$("mini").setAttribute("aria-pressed","false");$("mini").textContent="小さく";last=null;$("title").value="";selection=null;selectionSummary();closeBubble();render();$("title").focus();};
@@ -472,11 +532,39 @@ $("retroToggle").onclick=()=>{const p=$("retroPanel");p.hidden=!p.hidden;$("retr
 $("retroSave").onclick=()=>withWriter(()=>{try{const now=Date.now(),start=new Date($("retroStart").value).getTime(),end=new Date($("retroEnd").value).getTime(),id=globalThis.crypto?.randomUUID?.()??now+"-"+Math.random().toString(36).slice(2);const rec=C.retrospective(id,$("retroTitle").value,start,end,Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(start).getTimezoneOffset(),now);if(save({...state,records:[rec,...state.records]})){$("retroPanel").hidden=true;$("retroToggle").setAttribute("aria-expanded","false");$("retroTitle").value="";renderHistory();}}catch(e){$("retroError").textContent=e.message;}});
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||matchMedia("(prefers-reduced-motion: reduce)").matches)return;b.classList.remove("bounce");void b.offsetWidth;b.classList.add("bounce");});
 
+// Display preference is independent of timing records and never changes estimates.
+const timerModeKey="time-estimate-checker.timer-display.v1";
+let timerMode="up";
+try{if(localStorage.getItem(timerModeKey)==="down")timerMode="down";}catch{}
+$("clock").onclick=()=>{if(state.active?.initialEstimateMs==null)return;timerMode=timerMode==="up"?"down":"up";try{localStorage.setItem(timerModeKey,timerMode);}catch{}tick();};
+window.addEventListener("storage",e=>{if(e.key===timerModeKey){timerMode=e.newValue==="down"?"down":"up";tick();}});
+function budgetGeometry(estimate,actual){
+ const known=Number.isFinite(estimate)&&estimate>0,elapsed=Math.max(0,actual);
+ if(!known)return {known:false,within:0,over:0,marker:0,ratio:null};
+ // Keep a modest overflow runway; once exceeded, rescale both marker and bar together.
+ const scale=Math.max(estimate*1.2,elapsed),marker=100*estimate/scale;
+ return {known:true,within:100*Math.min(elapsed,estimate)/scale,over:100*Math.max(0,elapsed-estimate)/scale,marker,ratio:elapsed/estimate};
+}
+function paintBudget(box,estimate,actual){
+ const g=budgetGeometry(estimate,actual),within=box.querySelector(".budget-within"),extra=box.querySelector(".budget-excess"),marker=box.querySelector(".budget-marker");
+ box.dataset.unestimated=String(!g.known);
+ within.style.width=g.within+"%";extra.style.left=g.marker+"%";extra.style.width=g.over+"%";marker.style.left=g.marker+"%";
+ box.querySelector(".budget-target").textContent=g.known?"目安 "+resultTime(estimate):"見積もりなし";
+ box.querySelector(".budget-ratio").textContent=g.known?C.percentText(g.ratio):"";
+ box.setAttribute("aria-label",g.known?"見積もり "+resultTime(estimate)+"、経過 "+resultTime(actual)+"、"+C.percentText(g.ratio)+"。作業の完成率ではありません。":"見積もりなし");
+}
+function makeBudget(estimate,actual){
+ const box=node("div",null,"time-budget"),track=node("div",null,"time-budget-track"),caption=node("div",null,"time-budget-caption");
+ track.append(node("span",null,"budget-within"),node("span",null,"budget-excess"),node("span",null,"budget-marker"));
+ caption.append(node("span",null,"budget-target"),node("span",null,"budget-ratio"));box.append(track,caption);box.setAttribute("role","img");paintBudget(box,estimate,actual);return box;
+}
 function tick(){const a=state.active;if(!a)return;const v=C.elapsed(a,Date.now()),left=a.initialEstimateMs===null?null:a.initialEstimateMs-v.wall;
-$("clock").textContent=left===null?fmt(v.wall):(left<0?"+":"")+fmt(left);$("clock").classList.toggle("over",left!==null&&left<0);
-$("timerLabel").textContent=(a.status==="paused"?"中断中 · ":"")+(left===null?"経過時間":left<0?"予定からの超過":"残り時間");
-$("elapsed").textContent="作業 "+fmt(v.active)+" / 中断 "+fmt(v.paused);$("planned").textContent=a.plannedEndAt===null?"":time(a.plannedEndAt)+" 予定";$("bar").hidden=left===null;$("progress").style.width=left===null?"0%":Math.min(100,100*v.wall/a.initialEstimateMs)+"%";
-if(Date.now()<a.events.at(-1).at)warn("時計の時刻が変わっています。時刻を確認してください。");}
+ const down=timerMode==="down"&&left!==null,clock=$("clock"),shown=down?(left<0?"+":"")+fmt(left):fmt(v.wall);
+ if(clock.textContent!==shown)clock.textContent=shown;
+ clock.classList.toggle("long-time",shown.length>6);clock.classList.toggle("over",left!==null&&left<0);clock.setAttribute("aria-disabled",String(left===null));clock.setAttribute("aria-label",(down?(left<0?"超過時間":"残り時間"):"経過時間")+" "+shown+(left===null?"":"。クリックで表示切替"));
+ $("timerLabel").textContent=(a.status==="paused"?"中断中 · ":"")+(down?(left<0?"超過時間":"残り時間"):"経過時間");
+ $("elapsed").textContent="作業 "+fmt(v.active)+" / 中断 "+fmt(v.paused);$("planned").textContent=a.plannedEndAt===null?"":time(a.plannedEndAt)+" 予定";$("bar").hidden=false;paintBudget($("bar"),a.initialEstimateMs,v.wall);
+ if(Date.now()<a.events.at(-1).at)warn("時計の時刻が変わっています。時刻を確認してください。");}
 function node(tag,txt,cls){const el=document.createElement(tag);if(txt!=null)el.textContent=txt;if(cls)el.className=cls;return el;}
 const ratioText=x=>C.percentText(x);
 function svgNode(tag,attrs={},label){const el=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(label!=null)el.textContent=label;return el;}
@@ -529,7 +617,7 @@ const ul=$("records");ul.replaceChildren();for(const r of records){const li=node
 let renderedResult=null;
 function resultTime(ms){if(ms===0)return "0秒";if(ms<60000)return ms<1000?"1秒未満":Math.floor(ms/1000)+"秒";if(ms<3600000)return (Math.round(ms/6000)/10)+"分";const total=Math.round(ms/60000),hours=Math.floor(total/60),minutes=total%60;return hours+"時間"+(minutes?minutes+"分":"");}
 function resultLine(label,value,pct,plan,d){const row=node("div",null,"result-line");row.append(node("span",label,"result-label"),node("strong",resultTime(value)));const track=node("div",null,"result-track"),fill=node("div",null,"result-fill");track.setAttribute("aria-hidden","true");fill.style.width=pct+"%";if(plan)fill.classList.add("result-plan");else{const work=node("span",null,"result-segment result-work");work.style.width=d.workPct+"%";fill.append(work);if(d.pausePct>0){const pause=node("span",null,"result-segment result-pause");pause.style.width=d.pausePct+"%";fill.append(pause);}}track.append(fill);row.append(track);return row;}
-function renderResult(r){if(renderedResult===r)return;const fresh=renderedResult?.id!==r.id;renderedResult=r;const d=C.resultData(r),box=$("summary");box.classList.remove("result-reveal");box.replaceChildren();if(r.title)box.append(node("p",r.title,"result-task"));const hero=node("div",null,"result-hero"),actual=node("div",resultTime(d.actual),"result-actual");const label=node("small","実際の時間");actual.append(label);hero.append(actual);if(d.ratio!==null){const status=node("div",null,"result-status");status.append(node("small","想定時間の"),node("span",ratioText(d.ratio),"result-ratio"),node("small",d.difference>0?"予定超過":d.difference<0?"予定内":"予定どおり"));const natural=C.naturalRatio(d.ratio);if(natural)status.append(node("small",natural,"result-natural"));hero.append(status);}box.append(hero);const chart=node("div",null,"result-chart");if(d.estimate!==null)chart.append(resultLine("見積もり",d.estimate,d.estimatePct,true,d));chart.append(resultLine("実績",d.actual,d.actualPct,false,d));box.append(chart);if(d.pause>0){const keys=node("div",null,"result-breakdown");for(const [name,val,cls] of [["実作業",d.work,"result-work"],["中断",d.pause,"result-pause"]]){const key=node("span");key.append(node("i",null,"result-key "+cls),document.createTextNode(name+" "+resultTime(val)));keys.append(key);}box.append(keys);}else if(d.pause===null)box.append(node("p","実作業・中断の内訳は不明","result-note"));if(d.estimate===null)box.append(node("p","見積もりなし","result-note"));else if(d.difference!==0)box.append(node("p",resultTime(Math.abs(d.difference))+(d.difference>0?" 超過":" 早く完了"),"result-note"));if(fresh){void box.offsetWidth;box.classList.add("result-reveal");}}
+function renderResult(r){if(renderedResult===r)return;const fresh=renderedResult?.id!==r.id;renderedResult=r;const d=C.resultData(r),box=$("summary");box.classList.remove("result-reveal");box.replaceChildren();if(r.title)box.append(node("p",r.title,"result-task"));const hero=node("div",null,"result-hero"),actual=node("div",resultTime(d.actual),"result-actual");const label=node("small","実際の時間");actual.append(label);hero.append(actual);if(d.ratio!==null){const status=node("div",null,"result-status");status.append(node("small","想定時間の"),node("span",ratioText(d.ratio),"result-ratio"),node("small",d.difference>0?"見積もりより長く":d.difference<0?"見積もりより短く":"見積もりどおり"));const natural=C.naturalRatio(d.ratio);if(natural)status.append(node("small",natural,"result-natural"));hero.append(status);}box.append(hero,makeBudget(d.estimate,d.actual));const detail=node("details",null,"result-chart-detail");detail.append(node("summary","時間の内訳"));const chart=node("div",null,"result-chart");if(d.estimate!==null)chart.append(resultLine("見積もり",d.estimate,d.estimatePct,true,d));chart.append(resultLine("実績",d.actual,d.actualPct,false,d));detail.append(chart);box.append(detail);if(d.pause>0){const keys=node("div",null,"result-breakdown");for(const [name,val,cls] of [["実作業",d.work,"result-work"],["中断",d.pause,"result-pause"]]){const key=node("span");key.append(node("i",null,"result-key "+cls),document.createTextNode(name+" "+resultTime(val)));keys.append(key);}box.append(keys);}else if(d.pause===null)box.append(node("p","実作業・中断の内訳は不明","result-note"));if(d.estimate===null)box.append(node("p","見積もりなし","result-note"));else if(d.difference!==0)box.append(node("p",resultTime(Math.abs(d.difference))+(d.difference>0?" 超過":" 早く完了"),"result-note"));if(fresh){void box.offsetWidth;box.classList.add("result-reveal");}}
 function render(){const a=state.active;$("setup").hidden=!!a||!!last;$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();}
 let backtestRecords=null,backtestCache=null;
 const trialPrefix="time-estimate-checker.prediction-trial.v1.";
