@@ -293,7 +293,10 @@ body.desktop-direct:not(.mini) #running #clock{margin:4px 0;font-size:clamp(36px
 #worksetsPanel{padding:8px 5px}#worksetsPanel h1{font-size:17px;margin:0;overflow-wrap:anywhere}#worksetsPanel .ws-primary{background:var(--soft);border-color:var(--accent)}#worksetsPanel .ws-head{display:flex;align-items:center;gap:8px;margin:8px 0}#worksetsPanel .ws-set{display:block;width:100%;text-align:left;margin:6px 0}#worksetsPanel .ws-muted{font-size:12px;color:var(--muted)}#worksetsPanel label:not(.ws-check){display:grid;gap:5px;margin:8px 0;font-size:12px}#worksetsPanel textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;padding:8px;resize:vertical}#worksetsPanel .ws-check{display:flex;align-items:center;gap:6px}#worksetsPanel input[type=checkbox]{width:auto;min-height:0}#worksetsPanel .ws-rows li{padding:8px 0}#worksetsPanel .ws-rowmain,#worksetsPanel .ws-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}#worksetsPanel .ws-name{flex:1;min-width:90px}#worksetsPanel .ws-actions{justify-content:flex-end;margin-top:4px}#worksetsPanel .ws-actions button{min-height:32px;padding:4px 8px;font-size:12px}#worksetsPanel .ws-state{font-size:12px}#worksetsPanel .ws-message,#worksetsPanel .ws-errors{color:var(--over);font-size:12px}#worksetsPanel progress{width:100%;accent-color:var(--accent)}#worksetsPanel button:disabled{opacity:.5;cursor:default}#worksetsPanel #ws-preview-rows li{display:flex;justify-content:space-between;gap:6px}#worksetsPanel #ws-preview-rows li span:last-child{flex-shrink:0}#worksetContext{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:6px}#worksetContext button{min-height:30px;padding:3px 6px;font-size:12px}
 </style></head><body><main>
 <header><h1>時間の見積もりの<br>甘さチェッカー</h1><button id="historyToggle" aria-expanded="false">履歴・分析</button></header>
-<section id="worksetsPanel" hidden><button type="button" id="worksetsClose">‹ タイマー</button><div id="worksetsRoot"></div></section>
+<section id="worksetsPanel" hidden><button type="button" id="worksetsClose">‹ タイマー</button><div id="worksetsRoot"></div><details id="wsRecovery"><summary>保存・復旧</summary>
+<p id="wsRecoveryStatus" role="status"></p><button type="button" id="wsRetryLink">記録と再照合</button>
+<button type="button" id="wsClearReservation" hidden>未開始の予約を解除</button><button type="button" id="wsConfirmClear" hidden>計測されていないことを確認して解除</button>
+<label for="wsRestoreFile">ローカルバックアップから作業セットを復元</label><input id="wsRestoreFile" type="file" accept=".json,application/json"><button type="button" id="wsRestorePreview">内容を確認</button><p id="wsRestoreStatus" role="status"></p><button type="button" id="wsRestoreApply" disabled>作業セットのみ復元</button></details></section>
 <section id="setup" class="panel"><div id="worksetContext" hidden><span id="worksetContextText"></span><button type="button" id="worksetCancel">一覧へ</button></div><form id="form" novalidate>
 <label class="sr-only" for="title">何をしますか？</label><input id="title" list="titles" maxlength="200" placeholder="何をしますか？" autocomplete="off"><datalist id="titles"></datalist>
 <div id="desktopEntry" hidden>
@@ -632,7 +635,36 @@ function startTransaction({read,writeSet,writeTimer,makeTimer,expectedSetRaw,exp
  }catch(error){return {kind:"started-link-pending",error};}
 }
 
-return {LIMITS,KEY,parsePaste,empty,validate,createSet,status,summarize,setDeferred,move,prepare,recover,cancelReservation,startTransaction};
+// Local backup only: never use this envelope for existing transfer or AI exports.
+const BACKUP_KIND="tec.worksets.local-backup";
+function checkLinks(s,timer,{finishedOnly=false}={}){
+ validate(s);
+ if(!obj(timer)||timer.schema_version!==1||!Array.isArray(timer.records)||!("active" in timer))fail("計測記録を確認してください。");
+ if(s.intent)fail("開始予約が未解決です。");
+ for(const l of s.links){const v=observe(l,timer);if(!(finishedOnly?["done"]:["running","paused","done"]).includes(v))fail("対応する計測記録が一致しません。");}
+ return true;
+}
+function makeBackup(s,timer){
+ validate(s);
+ if(!obj(timer)||timer.schema_version!==1||!Array.isArray(timer.records)||!("active" in timer)||!Array.isArray(timer.predictionTrials))fail("計測記録を確認してください。");
+ const value={kind:BACKUP_KIND,schema_version:1,timer,worksets:s};
+ if(new TextEncoder().encode(JSON.stringify(value)).length>12*1024*1024)fail("作業セットバックアップが大きすぎます。");
+ return value;
+}
+// Restore only a missing sidecar. Timer data are never changed by this operation.
+// The caller must validate timer payloads with the existing timer core.
+function restoreSidecar(bundle,existing,timer){
+ if(!exact(bundle,["kind","schema_version","timer","worksets"])||bundle.kind!==BACKUP_KIND||bundle.schema_version!==1)fail("作業セット用バックアップではありません。");
+ if(existing!==null)fail("既存の作業セットを上書きできません。");
+ if(timer.active!==null||bundle.timer?.active!==null)fail("計測完了後のバックアップを選んでください。");
+ const s=validate(bundle.worksets);
+ checkLinks(s,bundle.timer,{finishedOnly:true});checkLinks(s,timer,{finishedOnly:true});
+ // The older timer archive may contain extra records; identity/start/estimate of
+ // every linked completed record must match in both copies.
+ return copy(s);
+}
+
+return {LIMITS,KEY,parsePaste,empty,validate,createSet,status,summarize,setDeferred,move,prepare,recover,cancelReservation,startTransaction,BACKUP_KIND,checkLinks,makeBackup,restoreSidecar};
 })();
 // A reusable view, deliberately without access to the timer store.
 // W3 supplies a writer-locked adapter and selection/return callback.
@@ -801,7 +833,7 @@ function writerIdle(){return writerPending;}
 
 // W3: desktop-only integration. The same writer lock protects timer + sidecar.
 // Until W4 backup/restore passes, block updating while any sidecar exists.
-let worksetsOpen=false,worksetsView=null,worksetDraft=null;
+let worksetsOpen=false,worksetsView=null,worksetDraft=null,wsRestorePlan=null,wsClearPlan=null;
 const worksetsEnabled=directEntry&&coordinatedWriter;
 function worksetSnapshot(){
  if(!worksetsEnabled||blocked||localStorage.getItem(key)!==raw)throw Error("記録の保存状態を確認してください。");
@@ -835,13 +867,14 @@ function worksetForRecord(id){
 }
 function leaveWorksets(){
  worksetsOpen=false;worksetsView?.dispose();worksetsView=null;$("worksetsPanel").hidden=true;
+ wsRestorePlan=null;wsClearPlan=null;$("wsRestoreFile").value="";$("wsRestoreApply").disabled=true;$("wsConfirmClear").hidden=true;$("wsRestoreStatus").textContent="";
 }
 function openWorksets(setId=null){
  if(!worksetsEnabled||state.active||last||writerBusy)return;
  if(worksetDraft){warn("選択中の作業を一覧へ戻してから開いてください。");return;}
  if(worksetsOpen)return;
  if($("title").value.trim()||$("directValue").value.trim()){if(!window.confirm("入力中の単発作業を破棄して作業セットを開きますか？"))return;$("title").value="";resetDirect();}
- worksetsOpen=true;$("worksetsPanel").hidden=false;render();
+ worksetsOpen=true;$("worksetsPanel").hidden=false;render();refreshRecovery();
  worksetsView=mountWorksets($("worksetsRoot"),{
   openSet:setId,read:async()=>worksetSnapshot(),id:()=>crypto.randomUUID(),now:()=>Date.now(),
   commit:async(expected,next)=>lockedWorksets(()=>{const fresh=worksetSnapshot();if(fresh.setRaw!==expected.setRaw||fresh.timerRaw!==expected.timerRaw)throw Error("保存状態が変わりました。再確認してください。");writeWorksets(fresh.setRaw,next);}),
@@ -859,8 +892,32 @@ function beginWorkset(now,e){
  try{const r=W.recover(prepared,state);if(r.kind!=="linked")throw Error("リンク不一致");writeWorksets(preparedRaw,r.state);}catch{warn("計測は開始しました。作業セットの連携は再確認が必要です。");}
  render();
 }
+function wsRecoveryMessage(text){$("wsRecoveryStatus").textContent=text;}
+function refreshRecovery(){
+ wsClearPlan=null;$("wsConfirmClear").hidden=true;$("wsClearReservation").hidden=true;
+ try{const snap=worksetSnapshot(),r=W.recover(snap.state,snap.timer);if(r.kind==="verify-not-started"&&snap.timer.active===null){$("wsClearReservation").hidden=false;wsRecoveryMessage("開始予約に対応する記録がありません。計測されていないことを確認して解除できます。");}
+ else if(r.kind!=="none")wsRecoveryMessage("作業開始予約を再照合してください。");
+ else{W.checkLinks(snap.state,snap.timer);wsRecoveryMessage("保存済みの作業セットと記録は一致しています。");}}
+ catch(e){wsRecoveryMessage(e.message);}
+}
 function initWorksets(){
  if(!worksetsEnabled)return;
+ $("wsRetryLink").onclick=()=>lockedWorksets(recoverWorksets).then(()=>{refreshRecovery();worksetsView?.refresh();}).catch(e=>wsRecoveryMessage(e.message));
+ $("wsClearReservation").onclick=()=>{try{const s=worksetSnapshot(),r=W.recover(s.state,s.timer);if(r.kind!=="verify-not-started"||s.timer.active!==null)throw Error("開始予約を確認できません。");wsClearPlan={raw:s.setRaw,timerRaw:s.timerRaw,id:s.state.intent.operationId};$("wsConfirmClear").hidden=false;}catch(e){wsRecoveryMessage(e.message);}};
+ $("wsConfirmClear").onclick=()=>{const plan=wsClearPlan;if(!plan)return;lockedWorksets(()=>{const s=worksetSnapshot();if(s.setRaw!==plan.raw||s.timerRaw!==plan.timerRaw)throw Error("記録が更新されました。再確認してください。");writeWorksets(s.setRaw,W.cancelReservation(s.state,s.timer,plan.id,{confirmed:true}));}).then(()=>{refreshRecovery();worksetsView?.refresh();}).catch(e=>{refreshRecovery();wsRecoveryMessage(e.message);});};
+ const invalidate=()=>{wsRestorePlan=null;$("wsRestoreApply").disabled=true;$("wsRestoreStatus").textContent="";};
+ $("wsRestoreFile").onchange=invalidate;
+ $("wsRestorePreview").onclick=async()=>{invalidate();try{
+  const file=$("wsRestoreFile").files[0];if(!file||file.size>12*1024*1024)throw Error("12MB以下の作業セット用バックアップを選んでください。");
+  const data=JSON.parse(await file.text());if(!worksetsOpen||$("wsRestoreFile").files[0]!==file)return;
+  const s=worksetSnapshot();if(s.timer.active)throw Error("計測を終了してください。");
+  C.archivePlan(data.timer,C.empty(),[]);
+  const next=W.restoreSidecar(data,s.setRaw,s.timer);
+  wsRestorePlan={next,timerRaw:s.timerRaw,setRaw:s.setRaw};$("wsRestoreApply").disabled=false;
+  $("wsRestoreStatus").textContent=next.sets.length+"セット、"+next.sets.reduce((n,x)=>n+x.items.length,0)+"件。計測記録は変更しません。既存の計測記録が不足する場合は先に通常の履歴復元を行ってください。";
+ }catch(e){$("wsRestoreStatus").textContent=e.message;}};
+ $("wsRestoreApply").onclick=()=>{const plan=wsRestorePlan;if(!plan)return;lockedWorksets(()=>{const s=worksetSnapshot();if(s.timerRaw!==plan.timerRaw||s.setRaw!==plan.setRaw)throw Error("保存状態が変わりました。再確認してください。");W.checkLinks(plan.next,s.timer,{finishedOnly:true});writeWorksets(s.setRaw,plan.next);}).then(()=>{invalidate();$("wsRestoreStatus").textContent="復元しました。";refreshRecovery();worksetsView?.refresh();}).catch(e=>{$("wsRestoreStatus").textContent=e.message;});};
+
  $("worksetsClose").onclick=()=>{if(worksetsView?.hasDraft()&&!window.confirm("編集中の取り込みを破棄しますか？"))return;leaveWorksets();render();$("title").focus();};
  $("worksetCancel").onclick=()=>{const id=worksetDraft?.setId;worksetDraft=null;$("title").value="";resetDirect();render();openWorksets(id);};
  lockedWorksets(recoverWorksets).catch(e=>warn(e.message));
@@ -881,7 +938,7 @@ function withWriter(action){
 }
 function save(next){if(!writerHeld){warn("保存処理の確認ができません。再読み込みしてください。");return false;}if(blocked){warn("保存できない状態です。再読み込みして確認してください。");return false;}try{if(localStorage.getItem(key)!==raw){blocked=true;warn("別の画面で記録が更新されました。再読み込みしてください。");return false;}const value=JSON.stringify(next);localStorage.setItem(key,value);raw=value;state=next;warn("");if(desktopDual)window.chrome.webview.postMessage("records:changed");return true;}catch(e){warn("保存できませんでした。記録は変更していません。保存領域を確認してください。");return false;}}
 function desktopHasDraft(){
- return (directEntry&&(worksetDraft!==null||!!worksetsView?.hasDraft()))||!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
+ return (directEntry&&(worksetDraft!==null||wsRestorePlan!==null||wsClearPlan!==null||!!worksetsView?.hasDraft()))||!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport);
 }
 function desktopRefresh(discard=false){
  if(!desktopDual)return false;
@@ -1211,7 +1268,7 @@ function prepareUpdateBackup(){
  const fail=reason=>({ok:false,reason});
  try{
    if(writerBusy)return fail("記録の保存処理が終わってから更新してください。");
-   if(localStorage.getItem(W.KEY)!==null||worksetsOpen||worksetDraft)return fail("作業セットのバックアップ対応が完了するまで更新できません。");
+   if(worksetsOpen||worksetDraft||wsRestorePlan||wsClearPlan)return fail("作業セットの画面や編集中の内容を閉じてください。");
    if(blocked||localStorage.getItem(key)!==raw)return fail("保存状態が変わりました。再読み込みしてください。");
    if(state.active)return fail("計測を完了してから更新してください。");
    if(!$("retroPanel").hidden||[...document.querySelectorAll("#records .record-edit")].some(p=>!p.hidden)||(!$("restorePanel").hidden&&pendingImport))return fail("編集中の記録・取り込みを完了するか閉じてください。");
@@ -1221,23 +1278,34 @@ function prepareUpdateBackup(){
    C.archivePlan(snapshot,{schema_version:1,active:null,records:[]},[]);
    const backup=JSON.stringify(snapshot,null,2);
    if(new TextEncoder().encode(backup).length>10*1024*1024)return fail("復元可能なバックアップの上限（10MB）を超えています。");
-   return {ok:true,backup};
+   const worksetsBackup=localWorksetsBackup(snapshot,true);
+   return {ok:true,backup,worksetsBackup};
  }catch{return fail("記録を検証できません。更新せずに保存状態を確認してください。");}
 }
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $("csv").onclick=()=>download("time-estimates.csv","\ufeff"+C.csv(state.records),"text/csv;charset=utf-8");$("json").onclick=()=>{const data=readTrials();if(data.error||data.damaged){warn("予測記録に読取不可または競合があります。計測記録のみを出力しました。元の保存内容は変更していません。");const {predictionTrials,...timer}=state;download("time-estimates-timer-only.json",JSON.stringify(timer,null,2),"application/json");return;}download("time-estimates.json",JSON.stringify({...state,predictionTrials:data.trials},null,2),"application/json");};
 // Native host reads a validated, local-only snapshot. No new authority or
 // write API is exposed to Web pages. The active timer is retained verbatim.
+function localWorksetsBackup(snapshot,finishedOnly=false){
+ const source=localStorage.getItem(W.KEY);
+ if(source===null)return null;
+ const s=W.validate(JSON.parse(source));
+ if(finishedOnly)W.checkLinks(s,snapshot,{finishedOnly:true});
+ const value=JSON.stringify(W.makeBackup(s,snapshot));
+ if(localStorage.getItem(W.KEY)!==source||localStorage.getItem(key)!==raw)throw Error("保存状態が変わりました。");
+ return value;
+}
 function desktopArchiveSnapshot(){
  try{
   if(!isolatedDesktop||blocked||writerBusy||localStorage.getItem(key)!==raw)return {ok:false};
-  if(raw===null)return {ok:true,empty:true};
+  if(raw===null&&localStorage.getItem(W.KEY)===null)return {ok:true,empty:true};
   const data=readTrials();if(data.error||data.damaged)return {ok:false};
   const snapshot={...state,predictionTrials:data.trials};
   C.archivePlan({...snapshot,active:null},C.empty(),[]);
   const text=JSON.stringify(snapshot,null,2);
   if(new TextEncoder().encode(text).length>10*1024*1024)return {ok:false};
-  return {ok:true,text};
+  const worksetsBackup=localWorksetsBackup(snapshot);
+  return {ok:true,text,worksetsBackup};
  }catch{return {ok:false};}
 }
 selectionSummary();render();setInterval(tick,250);

@@ -125,6 +125,7 @@ internal sealed class TimerWindow : RoundedWindow
     private bool ready;
     private bool updateBusy;
     private readonly DesktopArchive archive;
+    private readonly WorksetsArchive worksetsArchive;
     private readonly System.Windows.Forms.Timer archiveTimer = new() { Interval = 1500 };
     private bool archiveBusy, closingApproved, closingAnalysis, analysisOpening, closeCheck;
     private CoreWebView2Environment? environment;
@@ -160,6 +161,7 @@ internal sealed class TimerWindow : RoundedWindow
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
+        worksetsArchive=new WorksetsArchive(root);
         placementStore=new PlacementStore(root);
         inlineUpdate = smokeMode.Length==0&&IsManagedEvaluationPayload()?InlineUpdate.TryCreate():null;
         mode = smokeMode;
@@ -552,6 +554,9 @@ internal sealed class TimerWindow : RoundedWindow
                 if(archive.HasExisting)throw new IOException("元の記録領域が空のため、既存のJSONは上書きしません。");
             }
             else archive.Save(value.GetProperty("text").GetString()??throw new IOException("記録がありません。"));
+            if(value.TryGetProperty("worksetsBackup",out var ws)&&ws.ValueKind==JsonValueKind.String)
+                worksetsArchive.Save(ws.GetString()!);
+            else if(worksetsArchive.HasExisting)throw new IOException("作業セットの元データが見つかりません。バックアップは保持します。");
             if(!smoke)await ArchiveStatusAsync("");
             return true;
         }
@@ -768,6 +773,21 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"!writerBusy && state.active===null && state.records.length===5");
             await core.ExecuteScriptAsync("document.getElementById('again').click()");
             await WaitTrue(core,"worksetsOpen && document.getElementById('ws-count')?.textContent.includes('2 / 2')");
+            await core.ExecuteScriptAsync("document.getElementById('worksetsClose').click()");
+            await WaitTrue(core,"!writerBusy && !worksetsOpen && prepareUpdateBackup().ok===true && !!prepareUpdateBackup().worksetsBackup");
+            if(!await AutoArchiveAsync())throw new IOException("worksets backup failed");
+            var snapshot=await ReadUpdateBackupAsync(core);
+            if(snapshot.Backup==null||snapshot.WorksetsBackup==null||File.ReadAllText(worksetsArchive.CurrentPath)!=snapshot.WorksetsBackup)
+                throw new IOException("worksets backup mismatch");
+            using(var ws=JsonDocument.Parse(snapshot.WorksetsBackup))
+                if(ws.RootElement.GetProperty("worksets").GetProperty("links").GetArrayLength()!=2||
+                   ws.RootElement.GetProperty("timer").GetProperty("records").GetArrayLength()!=5)
+                    throw new IOException("worksets backup contents");
+            await OpenAnalysisAsync();
+            if(analysis==null)throw new IOException("analysis unavailable");
+            await WaitTrue(analysis.View.CoreWebView2,"prepareUpdateBackup().ok===true");
+            if(await ReadUpdateBackupAsync(analysis.View.CoreWebView2)!=snapshot)throw new IOException("paired snapshot mismatch");
+            closingAnalysis=true;analysis.Close();
             await WaitTrue(core,"(()=>{const s=JSON.parse(localStorage.getItem(W.KEY));return s.intent===null && s.links.length===2 && new Set(s.links.map(l=>l.recordId)).size===2 && s.links.every(l=>state.records.some(r=>r.id===l.recordId));})()");
             ExitCode=0;Close();
         }
@@ -781,13 +801,13 @@ internal sealed class TimerWindow : RoundedWindow
         Close();
     }
 
-    private async Task<(string? Backup, string Reason)> ReadUpdateBackupAsync(CoreWebView2 core)
+    private async Task<(string? Backup, string Reason, string? WorksetsBackup)> ReadUpdateBackupAsync(CoreWebView2 core)
     {
         using var result = JsonDocument.Parse(await core.ExecuteScriptAsync("prepareUpdateBackup()"));
         var value = result.RootElement;
         if (value.GetProperty("ok").GetBoolean())
-            return (value.GetProperty("backup").GetString(), "");
-        return (null, value.GetProperty("reason").GetString() ?? "保存状態を確認してください。");
+            return (value.GetProperty("backup").GetString(), "",value.TryGetProperty("worksetsBackup",out var ws)&&ws.ValueKind==JsonValueKind.String?ws.GetString():null);
+        return (null, value.GetProperty("reason").GetString() ?? "保存状態を確認してください。",null);
     }
 
     private static void WriteNewBackup(string path, string content)
@@ -824,7 +844,7 @@ internal sealed class TimerWindow : RoundedWindow
             if(a is {IsDisposed:false})
             {
                 var other=await ReadUpdateBackupAsync(a.View.CoreWebView2);
-                if(other.Backup is null||other.Backup!=first.Backup)
+                if(other.Backup is null||other!=first)
                 {MessageBox.Show(owner,other.Backup is null?other.Reason:"2つの画面の記録を再確認してください。","更新前の確認");return;}
             }
             // The user has already selected the explicit restart-and-apply button.
@@ -832,16 +852,21 @@ internal sealed class TimerWindow : RoundedWindow
             archiveTimer.Stop();
             for(int i=0;i<15&&archiveBusy;i++)await Task.Delay(100);
             var current=await ReadUpdateBackupAsync(view.CoreWebView2);
-            if(current.Backup!=first.Backup)throw new IOException("記録が変わりました。再確認してください。");
-            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+            if(current!=first)throw new IOException("記録が変わりました。再確認してください。");
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2))!=first)
                 throw new IOException("分析画面の記録が変わりました。");
             string folder=Path.Combine(dataRoot,"backups");
             DesktopArchive.SafeDirectory(folder);
             string file=Path.Combine(folder,"before-update-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".json");
             WriteNewBackup(file,first.Backup);
-            if(!await AutoArchiveAsync(true)||(await ReadUpdateBackupAsync(view.CoreWebView2)).Backup!=first.Backup)
+            if(first.WorksetsBackup!=null){
+                WorksetsArchive.Validate(first.WorksetsBackup);
+                WriteNewBackup(Path.ChangeExtension(file,"worksets.json"),first.WorksetsBackup);
+            }
+            else if(worksetsArchive.HasExisting)throw new IOException("作業セットの元データを復旧してから更新してください。");
+            if(!await AutoArchiveAsync(true)||(await ReadUpdateBackupAsync(view.CoreWebView2))!=first)
                 throw new IOException("バックアップの再確認に失敗しました。");
-            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2)).Backup!=first.Backup)
+            if(a is {IsDisposed:false} && (await ReadUpdateBackupAsync(a.View.CoreWebView2))!=first)
                 throw new IOException("分析画面の記録が変わりました。");
             inlineUpdate.RequestApply();
             closingApproved=true;
