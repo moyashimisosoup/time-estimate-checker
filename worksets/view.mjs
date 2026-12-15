@@ -3,7 +3,7 @@ import * as W from './model.mjs';
 // W3 supplies a writer-locked adapter and selection/return callback.
 export function mountWorksets(root,adapter){
  const el=(tag,txt,attrs={})=>{const n=document.createElement(tag);if(txt!==null)n.textContent=txt;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
- const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.onclick=fn;return b;};
+ const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.disabled=busy;b.onclick=()=>{if(!busy&&!disposed)fn();};return b;};
  const add=(p,...xs)=>{p.append(...xs);return p;};
  const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:'',template:false});
  let snapshot,selected=null,preview=null,draft=freshDraft(),screen='list',busy=false,disposed=false;
@@ -58,22 +58,48 @@ export function mountWorksets(root,adapter){
    }
    body.append(button('内容を確認',()=>{try{preview=draft.mode==='json'?W.parseAiWorkset(draft.json):W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
   }else if(screen==='preview'){
-   const proposedTitle=draft.mode==='json'?preview.title:draft.title.trim();
-   if(draft.mode==='json')body.append(el('p','セット名：'+proposedTitle),el('p',draft.template?'元の計画だけを複製します。計測履歴や完了・保留状態は引き継ぎません。':'取り込んだ時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
-   body.append(el('p',preview.rows.length+'件　見積設定済み '+preview.knownMinutes+'分　未見積 '+preview.unknown+'件'));
+   // Valid JSON proposals can be adjusted without editing JSON syntax.
+   const editable=draft.mode==='json'&&!preview.errors.length;
+   if(editable&&!preview.edits)preview.edits={title:preview.title,rows:preview.rows.map(r=>({title:r.title,minutes:r.estimateMinutes===null?'':String(r.estimateMinutes)}))};
+   const getPlan=()=>{
+    if(editable){try{return W.editProposal(preview.edits.title,preview.edits.rows);}catch{return null;}}
+    return {...preview,title:draft.mode==='json'?preview.title:draft.title.trim()};
+   };
+   if(draft.mode==='json')body.append(el('p',draft.template?'元の計画だけを複製します。計測履歴や完了・保留状態は引き継ぎません。':'取り込んだ時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
+   const summary=el('p','',{id:'ws-preview-summary','aria-live':'polite'}),feedback=el('p','',{id:'ws-preview-validation',class:'ws-errors','aria-live':'polite'}),duplicateNote=el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'});
+   if(editable){
+    const name=el('input',null,{id:'ws-preview-title',maxlength:'200'});name.value=preview.edits.title;name.disabled=busy;name.oninput=()=>{preview.edits.title=name.value;update();};
+    body.append(labelled('セット名',name));
+   }else if(draft.mode==='json')body.append(el('p','セット名：'+preview.title));
+   body.append(summary,feedback,duplicateNote);
    if(preview.errors.length){const errors=el('ul',null,{class:'ws-errors',id:'ws-errors'});for(const e of preview.errors)errors.append(el('li',(e.line?e.line+'行目：':'')+e.message));body.append(errors);}
-   if(!proposedTitle)body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
-   const duplicate=state().sets.some(s=>s.items.length===preview.rows.length&&s.items.every((r,i)=>r.title===preview.rows[i].title&&r.estimateMinutes===preview.rows[i].estimateMinutes));
-   if(duplicate)body.append(el('p','同じ内容のセットがあります。別のセットとして作成できます。',{class:'ws-muted',id:'ws-duplicate'}));
    const list=el('ol',null,{class:'ws-rows',id:'ws-preview-rows'});
-   for(const r of preview.rows)list.append(add(el('li',null),el('span',r.title),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'})));
-   body.append(list,button('修正する',()=>show('import'),{id:'ws-edit'}));
-   const confirm=button(duplicate?'別セットとして作成':'この内容で作成',()=>action(async()=>{
-    await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
-    if(preview.errors.length||!proposedTitle)throw Error('取り込み内容を修正してください。');
-    const id=adapter.id();const next=W.createSet(state(),{setId:id,title:proposedTitle,rows:preview.rows,itemIds:preview.rows.map(()=>adapter.id()),now:adapter.now()});
-    await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
-   }),{class:'ws-primary',id:'ws-confirm'});confirm.disabled=busy||!!preview.errors.length||!proposedTitle;body.append(confirm);
+   if(editable){
+    list.classList.add('ws-editable-preview');
+    for(const [i,r] of preview.edits.rows.entries()){
+     const title=el('input',null,{id:'ws-preview-task-'+i,maxlength:'200','aria-label':(i+1)+'件目の作業名'}),time=el('input',null,{id:'ws-preview-minutes-'+i,inputmode:'numeric',maxlength:'7',placeholder:'未設定','aria-label':(i+1)+'件目の見積分'});
+     title.value=r.title;time.value=r.minutes;title.disabled=time.disabled=busy;
+     title.oninput=()=>{r.title=title.value;update();};time.oninput=()=>{r.minutes=time.value;update();};
+     list.append(add(el('li',null),title,time));
+    }
+   }else for(const r of preview.rows)list.append(add(el('li',null),el('span',r.title),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'})));
+   body.append(list,button(editable?'元のJSONを編集（ここでの変更は破棄）':'修正する',()=>{preview=null;show('import');},{id:'ws-edit'}));
+   const confirm=button('この内容で作成',()=>{
+    const plan=getPlan();if(!plan||plan.errors.length||!plan.title)return;
+    return action(async()=>{
+     await refresh();if(state().revision!==previewRevision){previewRevision=state().revision;message('内容が更新されました。もう一度確認してください。');return;}
+     const id=adapter.id();const next=W.createSet(state(),{setId:id,title:plan.title,rows:plan.rows,itemIds:plan.rows.map(()=>adapter.id()),now:adapter.now()});
+     await adapter.commit(snapshot,next);await refresh();selected=id;preview=null;screen='set';
+    });
+   },{class:'ws-primary',id:'ws-confirm'});
+   function update(){
+    const plan=getPlan(),valid=!!plan&&!plan.errors.length&&!!plan.title;
+    summary.textContent=plan?plan.rows.length+'件　見積設定済み '+plan.knownMinutes+'分　未見積 '+plan.unknown+'件':'入力内容を確認してください。';
+    feedback.textContent=!plan?'セット名・件数・入力容量を確認してください。':!plan.title?'セット名を入力してください。':editable&&plan.errors.length?plan.errors.map(e=>e.line+'件目：'+e.message).join(' / '):'';
+    const duplicate=valid&&state().sets.some(s=>s.items.length===plan.rows.length&&s.items.every((r,i)=>r.title===plan.rows[i].title&&r.estimateMinutes===plan.rows[i].estimateMinutes));
+    duplicateNote.hidden=!duplicate;confirm.textContent=duplicate?'別セットとして作成':'この内容で作成';confirm.disabled=busy||!valid;
+   }
+   body.append(confirm);update();
   }else if(screen==='set'){
    const s=getSet();if(!s){screen='list';render();return;}
    const info=W.summarize(state(),snapshot.timer,s.id);

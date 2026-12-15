@@ -206,3 +206,13 @@ export function templateWorkset(s,setId){
  const data={kind:"tec.work-set",schema_version:1,title:set.title,items:set.items.map((item,i)=>({id:"t"+(i+1),title:item.title,estimate_minutes:item.estimateMinutes}))};
  return JSON.stringify(data,null,2);
 }
+
+// Edit a valid, uncommitted proposal using human-readable fields, without inventing estimates.
+export function editProposal(title,rows){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items)fail("作業件数を確認してください。");
+ return parseAiWorkset(JSON.stringify({kind:"tec.work-set",schema_version:1,title,items:rows.map((r,i)=>{
+  const raw=typeof r.minutes==="string"?r.minutes.normalize("NFKC").trim():r.minutes;
+  const m=typeof raw==="string"?raw.match(/^(\d{1,5})\s*分?$/u):null;
+  return {id:"edit"+(i+1),title:r.title,estimate_minutes:raw===""?null:m?Number(m[1]):"invalid"};
+ })}));
+}

@@ -18,8 +18,10 @@ try{
  check($('ws-forecast-total').textContent.includes('未確定'),'unknown estimate not total');
  $('ws-template').open=true;const original=rows().map(r=>r.dataset.item);$('ws-template-clone').click();
  check(!$('ws-confirm').disabled&&$('ws-duplicate'),'template duplicate requires confirm');
+ set('ws-preview-title','次回の架空セット');set('ws-preview-minutes-1','0');check($('ws-confirm').disabled,'invalid edited estimate');
+ set('ws-preview-minutes-1','１２分');check(!$('ws-confirm').disabled&&$('ws-duplicate').hidden,'edited estimate valid and no duplicate');check($('ws-preview-summary').textContent.includes('17分'),'edited summary');
  $('ws-confirm').click();await wait(()=>$('ws-items'));check($('ws-count').textContent.includes('0 / 2'),'fresh template');
- check(rows().every(r=>!original.includes(r.dataset.item)),'fresh internal IDs');
+ check(rows().every(r=>!original.includes(r.dataset.item)),'fresh internal IDs');check(rows()[1].textContent.includes('12分'),'edited estimate stored');check(d.querySelector('.ws-head h1').textContent==='次回の架空セット','edited name stored');
  await fetch('/__result',{method:'POST',body:'PASS'});
 }catch(e){await fetch('/__result',{method:'POST',body:String(e.stack||e)});}
 </script></html>
