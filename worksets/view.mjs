@@ -5,7 +5,7 @@ export function mountWorksets(root,adapter){
  const el=(tag,txt,attrs={})=>{const n=document.createElement(tag);if(txt!==null)n.textContent=txt;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
  const button=(txt,fn,attrs={})=>{const b=el('button',txt,{type:'button',...attrs});b.onclick=fn;return b;};
  const add=(p,...xs)=>{p.append(...xs);return p;};
- const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:''});
+ const freshDraft=()=>({title:'',paste:'',header:false,mode:'text',json:'',template:false});
  let snapshot,selected=null,preview=null,draft=freshDraft(),screen='list',busy=false,disposed=false;
  const status=el('p','',{role:'status',class:'ws-message','aria-live':'polite'});
  const body=el('div',null);
@@ -59,7 +59,7 @@ export function mountWorksets(root,adapter){
    body.append(button('内容を確認',()=>{try{preview=draft.mode==='json'?W.parseAiWorkset(draft.json):W.parsePaste(draft.paste,{header:draft.header});previewRevision=state().revision;show('preview');}catch(e){message(e.message);}},{class:'ws-primary',id:'ws-preview'}));
   }else if(screen==='preview'){
    const proposedTitle=draft.mode==='json'?preview.title:draft.title.trim();
-   if(draft.mode==='json')body.append(el('p','セット名：'+proposedTitle),el('p','AIの時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
+   if(draft.mode==='json')body.append(el('p','セット名：'+proposedTitle),el('p',draft.template?'元の計画だけを複製します。計測履歴や完了・保留状態は引き継ぎません。':'取り込んだ時間は参考案です。内容を確認し、必要なら修正してください。まだ保存していません。',{class:'ws-muted'}));
    body.append(el('p',preview.rows.length+'件　見積設定済み '+preview.knownMinutes+'分　未見積 '+preview.unknown+'件'));
    if(preview.errors.length){const errors=el('ul',null,{class:'ws-errors',id:'ws-errors'});for(const e of preview.errors)errors.append(el('li',(e.line?e.line+'行目：':'')+e.message));body.append(errors);}
    if(!proposedTitle)body.append(el('p','セット名を入力してください。',{class:'ws-errors'}));
@@ -79,11 +79,26 @@ export function mountWorksets(root,adapter){
    const info=W.summarize(state(),snapshot.timer,s.id);
    body.append(el('p',info.done+' / '+info.total+'件 完了　保留 '+info.deferred+'件',{id:'ws-count'}));
    const progress=el('progress',null,{value:String(info.done),max:String(info.total),'aria-label':'完了件数'});body.append(progress,el('p','未完了の設定済み見積 '+info.knownMinutes+'分　未見積 '+info.unknown+'件',{class:'ws-muted'}));
+   const estimate=W.forecastWorkset(state(),snapshot.timer,s.id,typeof adapter.predict==='function'?(title,ms)=>adapter.predict(snapshot.timer.records,title,ms):null);
+   const minutes=ms=>Math.round(ms/60000*10)/10+'分';
+   const forecast=el('details',null,{id:'ws-forecast'});
+   forecast.append(el('summary','残り時間の目安'),el('p','未開始・保留なしの作業だけを試算します。途中の休憩は含みません。',{class:'ws-muted'}));
+   forecast.append(el('p','元の設定済み見積 '+minutes(estimate.baselineMs),{id:'ws-forecast-base'}),el('p','同じ作業名の過去実績で補正 '+estimate.corrected+'件 / '+minutes(estimate.correctedMs),{id:'ws-forecast-corrected'}),el('p','元の見積のまま '+estimate.manual+'件 / '+minutes(estimate.manualMs),{id:'ws-forecast-manual'}));
+   forecast.append(el('p',estimate.scenarioMs===null?'全体時間は未確定（未見積 '+estimate.unknown+'件、保留・進行中・要確認 '+estimate.excluded+'件）':'残りの参考合計 約'+minutes(estimate.scenarioMs),{id:'ws-forecast-total'}));
+   forecast.append(el('p','同名の有効な記録5件以上の補正中央値を使います。作業名が同じでも条件は異なり得ます。合計は確率的な完了予測ではありません。元の見積は変更しません。',{class:'ws-muted'}));
+   const predictions=new Map(estimate.rows.map(r=>[r.id,r]));
+   body.append(forecast);
+   const template=el('details',null,{id:'ws-template'}),data=el('textarea',null,{id:'ws-template-json',readonly:'',rows:'5','aria-label':'再利用用JSON'});
+   data.value=W.templateWorkset(state(),s.id);
+   template.append(el('summary','この計画を再利用'),el('p','作業名と元の見積だけを再利用します。外部に渡す場合は内容を確認してください。',{class:'ws-muted'}),button('別セットとして複製',()=>{draft=freshDraft();draft.mode='json';draft.template=true;draft.json=data.value;preview=W.parseAiWorkset(draft.json);previewRevision=state().revision;show('preview');},{id:'ws-template-clone'}),data,button('JSONを選択',()=>{data.focus();data.select();},{id:'ws-template-select'}));
+   body.append(template);
    const rows=el('ul',null,{class:'ws-rows',id:'ws-items'}),labels={pending:'未開始',deferred:'保留',running:'計測中',paused:'中断中',done:'完了',conflict:'要確認',reserved:'開始確認待ち'};
    const editable=r=>['pending','deferred'].includes(r.status);
    for(const [i,r] of info.rows.entries()){
     const row=el('li',null,{'data-item':r.id}),line=el('div',null,{class:'ws-rowmain'});
     line.append(el('span',r.title,{class:'ws-name'}),el('span',r.estimateMinutes===null?'未設定':r.estimateMinutes+'分',{class:'ws-muted'}),el('span',labels[r.status],{class:'ws-state'}));row.append(line);
+    const prediction=predictions.get(r.id);
+    if(prediction?.kind==='history')row.append(el('small','実績からの目安 約'+minutes(prediction.ms)+'（'+prediction.n+'件）',{class:'ws-muted','data-prediction':'history'}));
     const tools=el('div',null,{class:'ws-actions'});
     if(r.status==='pending'){const select=button('選択',()=>action(async()=>{await refresh();if(W.status(state(),snapshot.timer,s.id,r.id)!=='pending'||snapshot.timer.active!==null)throw Error('作業の状態が変わりました。');await adapter.select({setId:s.id,itemId:r.id,title:r.title,estimateMinutes:r.estimateMinutes,revision:state().revision});}),{'data-act':'select',class:'ws-primary','aria-label':r.title+'を選択'});select.disabled=busy||snapshot.timer.active!==null||state().intent!==null;tools.append(select);}
     if(editable(r)){
