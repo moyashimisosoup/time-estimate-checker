@@ -1,0 +1,10 @@
+{
+  "version": "0.6.17",
+  "approved_app_only": true,
+  "approved_network_setup": true,
+  "app_source": "05903d7aed4257c90a0cd39f13a76884d818ea26",
+  "app_run": 49864272035,
+  "setup_source": "4c0ac6fbb1c0bc971293fba27d1d71e7baa463a2",
+  "setup_run": 49932996609,
+  "setup_sha256": "a857f2bc9e3dc4daf29d2e3716cc59c1767fd7453a7b4a4e11b76f1f84d2883e"
+}
