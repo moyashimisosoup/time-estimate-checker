@@ -56,26 +56,34 @@ def main():
         print(key+" archive listing:\n"+listing)
     notices=payload/"third-party-notices"
     notices.mkdir()
+    # Preserve notice bytes and exact source names in a numbered index.
+    # The reviewed renderer's filename policy is not relaxed for metadata names.
+    mapping=[]
+    def add_notice(src,label):
+        suffix=src.suffix.lower()
+        if suffix not in (".txt",".rst",".md",".rtf",".html"):suffix=".txt"
+        dst=notices/("notice-"+str(len(mapping)+1).zfill(3)+suffix)
+        shutil.copy2(src,dst)
+        assert digest(dst)==digest(src)
+        mapping.append({"installed":dst.name,"original":label,"sha256":digest(dst)})
     for item in inv["files"]:
         n=item["name"];src=review/n
         assert src.is_relative_to(review) and ".." not in Path(n).parts
         assert digest(src)==item["sha256"] and src.stat().st_size==item["size"]
-        dst=notices/n;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
-    assert any((notices/"python-runtime").rglob("*.*"))
-    assert any((notices/"inno").rglob("*.*"))
+        add_notice(src,n)
+    assert any(x["original"].startswith("python-runtime/") for x in mapping)
+    assert any(x["original"].startswith("inno/") for x in mapping)
     for n in ["CPython-3.12.10-license.rst","PyInstaller-6.22.3-COPYING.txt"]:
-        shutil.copy2(ROOT/"distribution/notices"/n,notices/n)
-    assert "OpenSSL" in (notices/"CPython-3.12.10-license.rst").read_text(encoding="utf-8")
-    shutil.copy2(payload/"AF-WINDOWS-MIT.txt",notices/"AF-WINDOWS-MIT.txt")
+        add_notice(ROOT/"distribution/notices"/n,"upstream/"+n)
+    assert "OpenSSL" in (ROOT/"distribution/notices/CPython-3.12.10-license.rst").read_text(encoding="utf-8")
+    add_notice(payload/"AF-WINDOWS-MIT.txt","AF-WINDOWS-MIT.txt")
     compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6"/"ISCC.exe"
     assert compiler.is_file()
-    # Include notices from the compiler actually used for the new wrapper, too.
-    current=notices/"inno-current";current.mkdir()
-    for x in compiler.parent.iterdir():
-        if x.is_file() and "license" in x.name.lower() and x.suffix.lower() in (".txt",".rtf",".html"):
-            shutil.copy2(x,current/x.name)
-    assert any(current.iterdir())
-    (notices/"README.txt").write_text("Unsigned preview. Original application and frozen worker/feed are unchanged. License notices from exact frozen build; CPython and PyInstaller upstream license text also included. Inno Setup compiler is not distributed.\n",encoding="utf-8")
+    current_files=[x for x in compiler.parent.iterdir() if x.is_file() and "license" in x.name.lower() and x.suffix.lower() in (".txt",".rtf",".html")]
+    assert current_files
+    for x in sorted(current_files):add_notice(x,"inno-current/"+x.name)
+    (notices/"INDEX.json").write_text(json.dumps(mapping,ensure_ascii=False,indent=2),encoding="utf-8")
+    (notices/"README.txt").write_text("Unsigned preview. Original application and frozen worker/feed are unchanged. INDEX.json maps the numbered, byte-identical license files to the original component/version and filename. Inno Setup compiler is not distributed.\n"+"\n".join(x["installed"]+" : "+x["original"] for x in mapping)+"\n",encoding="utf-8")
     names=fixed+sorted(x.relative_to(payload).as_posix() for x in notices.rglob("*") if x.is_file())
     iss=work/"setup.iss"
     trusted=receipt["manifest_sha256"]
