@@ -1,0 +1,55 @@
+name: Windows 0.6.16 Setup notice completion and evaluation
+on:
+  pull_request:
+    branches: ['release/v0.6.16-preview']
+    paths: ['distribution/build_public_setup_0616.py','.github/workflows/setup-notice-0616.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  setup:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/setup-public-0616'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: a3c305f207b3dd64a675352b46f4275344d65b3a
+          path: af-reviewed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 3f03293681cd914422b4d05681436696d79bd8bf
+          path: af-license-record
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Retrieve exact existing Setup and notice evidence
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49557666875 -R moyashimisosoup/time-estimate-checker -n time-estimate-checker-compact-preview-0.6.16 -D "$env:RUNNER_TEMP/tec-frozen-delivery"
+          if ($LASTEXITCODE -ne 0) { throw 'Setup unavailable' }
+          gh run download 49557666875 -R moyashimisosoup/time-estimate-checker -n time-estimate-checker-0.6.16-release-notice-review -D "$env:RUNNER_TEMP/tec-frozen-notices"
+          if ($LASTEXITCODE -ne 0) { throw 'Notice evidence unavailable' }
+      - name: Repackage exact app and worker with installed notice files; run Setup regression
+        run: python distribution/build_public_setup_0616.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-setup-0616-notice-candidate
+          path: ${{ runner.temp }}/tec-setup-notice-candidate/
+          if-no-files-found: error
+          retention-days: 7
