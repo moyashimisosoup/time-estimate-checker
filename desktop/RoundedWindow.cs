@@ -15,8 +15,35 @@ internal class RoundedWindow : Form
     internal static Color Hover => Dark ? Color.FromArgb(38,61,76) : Color.FromArgb(237,245,243);
     private readonly System.Windows.Forms.Timer revealTimer=new(){Interval=100};
     private bool autoHide, keyboardReveal, glass;
-    private long hideAfter;
-    private const int ChromeHideGraceMs=280;
+    private long hideAfter, animationStart;
+    private const int ChromeHideGraceMs=340;
+    private const int PaletteMotionMs=180;
+    private ToolPalette? palette;
+    private Control? contentView;
+    private double animationFrom, animationTo;
+    private bool paletteAnimating, geometryChanging, dismissedUntilExit;
+    protected void BeginGeometryChange(){geometryChanging=true;HidePaletteImmediately();}
+    protected void EndGeometryChange(){geometryChanging=false;PlacePalette();if(autoHide){hideAfter=Environment.TickCount64+ChromeHideGraceMs;SetPaletteTarget(PointerNearPalette(),false);}}
+    // No activation on pointer reveal; explicit keyboard entry remains available.
+    private sealed class ToolPalette : Form
+    {
+        private readonly Action dismiss;
+        internal ToolPalette(Action dismiss){this.dismiss=dismiss;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;BackColor=Surface;AutoScaleMode=AutoScaleMode.None;}
+        protected override bool ShowWithoutActivation=>true;
+        protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x80;return p;}}
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+        {if(keyData==Keys.Escape||keyData==Keys.F10){dismiss();return true;}return base.ProcessCmdKey(ref msg,keyData);}
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if(Width<=0||Height<=0)return;
+            using var path=new GraphicsPath();
+            int d=Math.Min(Height,Math.Min(Width,Math.Max(10,(int)Math.Round(16*DeviceDpi/96d))));
+            path.AddArc(0,0,d,d,180,90);path.AddArc(Width-d,0,d,d,270,90);
+            path.AddArc(Width-d,Height-d,d,d,0,90);path.AddArc(0,Height-d,d,d,90,90);path.CloseFigure();
+            var old=Region;Region=new Region(path);old?.Dispose();
+        }
+    }
     private readonly ToolTip hints=new(){ShowAlways=true,InitialDelay=350,ReshowDelay=100};
     private readonly Panel chrome = new() { Dock = DockStyle.Top, Height = 36 };
     private static bool ReadDark()
@@ -49,16 +76,19 @@ internal class RoundedWindow : Form
         controls.BackColor=Surface;
         hints.SetToolTip(title,"ドラッグして移動");
         revealTimer.Tick+=(_,_)=>PollChrome();
-        FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();};
+        FormClosed+=(_,_)=>{revealTimer.Dispose();hints.Dispose();if(palette is {IsDisposed:false})palette.Dispose();};
+        VisibleChanged+=(_,_)=>{if(!Visible)HidePaletteImmediately();};
+        LocationChanged+=(_,_)=>PlacePalette();
+        SizeChanged+=(_,_)=>{if(WindowState==FormWindowState.Minimized)HidePaletteImmediately();else PlacePalette();};
         title.MouseDown += Drag;
         title.Paint += (_,e) =>
         {
-            if(!quietChrome || autoHide || title.ClientSize.Width<ScaleDip(36))return;
+            if(!quietChrome || title.ClientSize.Width<ScaleDip(autoHide?16:36))return;
             // A small, quiet drag grip, not a second title or an interactive button.
             using var pen=new Pen(Muted,Math.Max(1f,DeviceDpi/96f)){StartCap=LineCap.Round,EndCap=LineCap.Round};
-            int x=ScaleDip(11), y=title.ClientSize.Height/2;
+            int x=ScaleDip(autoHide?3:11), y=title.ClientSize.Height/2;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-            e.Graphics.DrawLine(pen,x,y,x+ScaleDip(15),y);
+            e.Graphics.DrawLine(pen,x,y,x+ScaleDip(autoHide?9:15),y);
         };
         DpiChanged+=(_,_)=>ApplyChromeMetrics();
         chrome.MouseDown += Drag;
@@ -162,6 +192,7 @@ internal class RoundedWindow : Form
             }
         }
         finally{controls.ResumeLayout(true);chrome.ResumeLayout(true);}
+        PlacePalette();
     }
     internal bool ChromeFits => controls.Controls.OfType<Button>().Where(b=>b.Visible)
         .All(b=>b.Top>=0 && b.Bottom<=chrome.ClientSize.Height);
@@ -169,45 +200,131 @@ internal class RoundedWindow : Form
     {button.AccessibleName=description;button.AccessibleDescription=description;hints.SetToolTip(button,description);}
     protected void SetAutoHideChrome(bool compact)
     {
-        autoHide=compact;keyboardReveal=false;hideAfter=0;
-        title.Visible=!compact;
-        if(quietChrome)title.Text="";
-        foreach(var b in controls.Controls.OfType<ChromeButton>())b.UseCompact(compact);
-        ApplyChromeMetrics();
-        if(compact){RefreshChrome(Bounds.Contains(Cursor.Position));revealTimer.Start();}
-        else{revealTimer.Stop();RefreshChrome(true);}
+        SuspendLayout();
+        try{
+            autoHide=compact;keyboardReveal=false;dismissedUntilExit=false;hideAfter=0;
+            title.Visible=true;
+            if(quietChrome)title.Text="";
+            foreach(var btn in controls.Controls.OfType<ChromeButton>())btn.UseCompact(compact);
+            if(compact){
+                palette??=new ToolPalette(DismissPaletteKeyboard);
+                if(chrome.Parent!=palette){palette.Controls.Add(chrome);chrome.Dock=DockStyle.Fill;}
+                chrome.Visible=true;
+                ApplyChromeMetrics();
+                RefreshChrome(Bounds.Contains(Cursor.Position));
+                revealTimer.Start();
+            }else{
+                revealTimer.Stop();HidePaletteImmediately();
+                if(chrome.Parent!=this){Controls.Add(chrome);chrome.Dock=DockStyle.Top;chrome.SendToBack();}
+                // A hidden shown-once Form remains in Application.OpenForms.
+                // Dispose the retired tool palette after restoring its controls.
+                if(palette!=null){palette.Dispose();palette=null;}
+                ApplyChromeMetrics();chrome.Visible=true;Opacity=1;
+            }
+        }finally{ResumeLayout(true);}
     }
-    // WinForms alpha is a whole-window blend, not a transparent WebView.
-    // Restore full opacity before interactive controls are used.
     protected void SetGlass(bool enabled)
     {
         glass=enabled;
         ApplyChromeMetrics();
-        RefreshChrome(!autoHide||Bounds.Contains(Cursor.Position)||keyboardReveal);
+        // The card never changes alpha on pointer movement; only palette fades.
+        Opacity=1;
     }
-    // Immediate reveal; a brief grace period avoids flickering at rounded edges.
-    // Never collapse while a native keyboard control retains focus.
+    internal static Rectangle LocatePalette(Rectangle card,Rectangle area,Size preferred,int gap)
+    {
+        int w=Math.Min(area.Width,preferred.Width),h=Math.Min(area.Height,preferred.Height);
+        int x=Math.Clamp(card.Right-w,area.Left,area.Right-w);
+        int y=Math.Clamp(card.Top,area.Top,area.Bottom-h);
+        if(card.Top-gap-h>=area.Top)return new Rectangle(x,card.Top-gap-h,w,h);
+        if(card.Bottom+gap+h<=area.Bottom)return new Rectangle(x,card.Bottom+gap,w,h);
+        if(card.Right+gap+w<=area.Right)return new Rectangle(card.Right+gap,y,w,h);
+        if(card.Left-gap-w>=area.Left)return new Rectangle(card.Left-gap-w,y,w,h);
+        // Oversized custom window: keep controls reachable within the work area.
+        // Only the small palette rectangle may overlap the card in this case.
+        return new Rectangle(x,Math.Clamp(card.Top,area.Top,area.Bottom-h),w,h);
+    }
+    private Rectangle PaletteBounds()
+    {
+        var area=Screen.FromRectangle(Bounds).WorkingArea;
+        return LocatePalette(Bounds,area,new Size(ScaleDip((glass?28:32)*controls.Controls.Count+20),ScaleDip(30)),ScaleDip(4));
+    }
+    private void PlacePalette()
+    {
+        if(geometryChanging||!autoHide||palette is not {IsDisposed:false}||!IsHandleCreated)return;
+        var bounds=PaletteBounds();if(palette.Bounds!=bounds)palette.Bounds=bounds;
+    }
+    private bool CanShowPalette=>!geometryChanging&&autoHide&&Visible&&WindowState!=FormWindowState.Minimized&&!IsDisposed&&palette is {IsDisposed:false};
+    private bool PointerNearPalette()
+    {
+        var p=Cursor.Position;
+        if(Bounds.Contains(p))return true;
+        if(palette is not {Visible:true})return false;
+        var r=palette.Bounds;
+        // Only a narrow geometric bridge keeps the palette alive, never an HWND.
+        Rectangle bridge;
+        if(r.Bottom<=Top)bridge=Rectangle.FromLTRB(Math.Max(r.Left,Left),r.Bottom,Math.Min(r.Right,Right),Top);
+        else if(r.Top>=Bottom)bridge=Rectangle.FromLTRB(Math.Max(r.Left,Left),Bottom,Math.Min(r.Right,Right),r.Top);
+        else if(r.Left>=Right)bridge=Rectangle.FromLTRB(Right,Math.Max(r.Top,Top),r.Left,Math.Min(r.Bottom,Bottom));
+        else if(r.Right<=Left)bridge=Rectangle.FromLTRB(r.Right,Math.Max(r.Top,Top),Left,Math.Min(r.Bottom,Bottom));
+        else bridge=Rectangle.Empty;
+        return r.Contains(p)||(bridge.Width>0&&bridge.Height>0&&bridge.Contains(p));
+    }
+    private void HidePaletteImmediately()
+    {
+        paletteAnimating=false;
+        if(palette is {IsDisposed:false}){palette.Hide();palette.Opacity=1;}
+    }
+    private void DismissPaletteKeyboard()
+    {
+        keyboardReveal=false;dismissedUntilExit=PointerNearPalette();
+        if(!IsDisposed){Activate();contentView?.Focus();}
+        RefreshChrome(false);
+    }
+    private void SetPaletteTarget(bool show,bool immediate)
+    {
+        if(!CanShowPalette){HidePaletteImmediately();return;}
+        var panel=palette!;
+        if(!show&&!panel.Visible){paletteAnimating=false;return;}
+        PlacePalette();
+        double target=show?1:0;
+        if(show&&!panel.Visible){panel.Opacity=immediate||!SystemInformation.IsMenuAnimationEnabled?1:0;panel.Show(this);}
+        if(immediate||!SystemInformation.IsMenuAnimationEnabled){
+            paletteAnimating=false;if(show)panel.Opacity=1;else HidePaletteImmediately();return;
+        }
+        if(paletteAnimating&&Math.Abs(animationTo-target)<0.001)return;
+        if(Math.Abs(panel.Opacity-target)<0.001){if(!show)HidePaletteImmediately();return;}
+        animationFrom=panel.Opacity;animationTo=target;animationStart=Environment.TickCount64;paletteAnimating=true;
+    }
     private void PollChrome()
     {
-        bool interacting=Bounds.Contains(Cursor.Position)||keyboardReveal||controls.ContainsFocus;
+        if(!CanShowPalette){HidePaletteImmediately();return;}
+        bool pointer=PointerNearPalette();
+        if(!pointer)dismissedUntilExit=false;
+        bool interacting=(!dismissedUntilExit&&pointer)||keyboardReveal||controls.ContainsFocus;
         long now=Environment.TickCount64;
-        if(interacting){hideAfter=now+ChromeHideGraceMs;RefreshChrome(true);}
-        else if(now>=hideAfter)RefreshChrome(false);
+        if(interacting){hideAfter=now+ChromeHideGraceMs;SetPaletteTarget(true,false);}
+        else if(now>=hideAfter)SetPaletteTarget(false,false);
+        if(paletteAnimating&&palette is {Visible:true} panel){
+            double t=Math.Clamp((now-animationStart)/(double)PaletteMotionMs,0,1);
+            double eased=t*t*(3-2*t);
+            panel.Opacity=animationFrom+(animationTo-animationFrom)*eased;
+            if(t>=1){paletteAnimating=false;if(animationTo==0)HidePaletteImmediately();}
+        }
+        revealTimer.Interval=paletteAnimating?16:75;
     }
-    internal bool ChromeShown=>chrome.Visible;
+    internal bool ChromeShown=>autoHide?palette is {Visible:true}:chrome.Visible;
+    internal Rectangle ChromePaletteBounds=>palette?.Bounds??Rectangle.Empty;
     internal void RefreshChrome(bool show)
     {
-        if(!autoHide)show=true;
-        if(chrome.Visible!=show)chrome.Visible=show;
-        double opacity=glass&&!show?0.78:1.0;
-        if(Math.Abs(Opacity-opacity)>0.001)Opacity=opacity;
+        if(!autoHide){chrome.Visible=true;Opacity=1;return;}
+        SetPaletteTarget(show,true);
     }
     protected void RevealChromeFromKeyboard()
     {
         if(!autoHide)return;
-        keyboardReveal=!keyboardReveal;
-        RefreshChrome(keyboardReveal||Bounds.Contains(Cursor.Position));
-        if(keyboardReveal)controls.Controls.OfType<Button>().FirstOrDefault(b=>b.Visible)?.Focus();
+        if(keyboardReveal){DismissPaletteKeyboard();return;}
+        keyboardReveal=true;dismissedUntilExit=false;RefreshChrome(true);
+        if(palette is {Visible:true}){palette.Activate();controls.Controls.OfType<Button>().FirstOrDefault(btn=>btn.Visible)?.Focus();}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
     {
@@ -216,7 +333,7 @@ internal class RoundedWindow : Form
     }
     protected void AddContent(Control content)
     {
-        content.Dock=DockStyle.Fill;
+        contentView=content;content.Dock=DockStyle.Fill;
         Controls.Add(content);
         // Fill content below, never over, the native drag/control strip.
         Controls.SetChildIndex(content,0);

@@ -246,12 +246,12 @@ internal sealed class TimerWindow : RoundedWindow
     private void PublishLayout()
     {
         if(view.CoreWebView2!=null)
-            view.CoreWebView2.PostWebMessageAsString("layout:"+LayoutMode+":"+(++layoutGeneration));
+            view.CoreWebView2.PostWebMessageAsString("layout:"+LayoutMode+":"+(++layoutGeneration)+":"+layoutPhase);
     }
     private void ApplyLayout(string target,RunningPlacement? position,bool center)
     {
         if(layoutApplying)return;
-        layoutApplying=true;
+        layoutApplying=true;BeginGeometryChange();SuspendLayout();
         try{
             if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;
             var screen=position==null?Screen.FromRectangle(Bounds):
@@ -264,16 +264,23 @@ internal sealed class TimerWindow : RoundedWindow
             SetGlass(micro);SetAutoHideChrome(mini);
             SetQuietChrome(true);
             if(mini)SetChromeDescription(compactSize,micro?"通常に戻す（Ctrl+M）":"さらに小さく（Ctrl+M）");
-            MinimumSize=LogicalSize(micro?190:mini?232:310,micro?110:mini?148:260);
-            int w=micro?190:mini?280:350,h=micro?110:mini?184:center?286:310;
-            if(!center&&position?.Mode==target){w=Math.Clamp(position.Width,micro?190:mini?232:310,1000);h=Math.Clamp(position.Height,micro?110:mini?148:260,1000);}
-            ClientSize=LogicalSize(w,h);
+            int minW=micro?190:mini?232:310,minH=micro?96:mini?148:260;
+            int w=micro?190:mini?280:350,h=micro?96:mini?184:center?286:310;
+            if(!center&&position?.Mode==target){
+                w=Math.Clamp(position.Width,minW,1000);
+                // Migrate only the former pocket default, not arbitrary user sizes.
+                h=Math.Clamp(micro&&position.Width==190&&position.Height==110?96:position.Height,minH,1000);
+            }
             var area=screen.WorkingArea;
-            if(center||position==null)
-                Location=new Point(area.Left+Math.Max(0,(area.Width-Width)/2),area.Top+Math.Max(0,(area.Height-Height)/2));
-            else Bounds=position.Locate(area,DeviceDpi,Size);
-            ClampToScreen();PublishLayout();
-        }finally{layoutApplying=false;}
+            var size=SizeFromClientSize(LogicalSize(w,h));
+            var destination=center||position==null
+                ?new Rectangle(area.Left+Math.Max(0,(area.Width-size.Width)/2),area.Top+Math.Max(0,(area.Height-size.Height)/2),Math.Min(area.Width,size.Width),Math.Min(area.Height,size.Height))
+                :position.Locate(area,DeviceDpi,size);
+            // On the same monitor, avoid an intermediate size followed by a move.
+            MinimumSize=Size.Empty;Bounds=destination;MinimumSize=LogicalSize(minW,minH);
+            ClampToScreen();
+        }finally{ResumeLayout(true);layoutApplying=false;EndGeometryChange();}
+        PublishLayout();
     }
     private void OnLayoutPhase(string phase)
     {
@@ -332,9 +339,9 @@ internal sealed class TimerWindow : RoundedWindow
         if(!micro)
         {
             micro=true;SetGlass(true);
-            MinimumSize=LogicalSize(190,110);
+            MinimumSize=LogicalSize(190,96);
             await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.add('micro')");
-            ClientSize=LogicalSize(190,110);
+            ClientSize=LogicalSize(190,96);
             ClampToScreen();
         }
         else
@@ -635,6 +642,17 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("custom tray icon not initialized");
             using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
                 if (shellIcon == null) throw new InvalidOperationException("executable icon missing");
+            var workArea=new Rectangle(-1600,0,1600,900);
+            foreach(int dpi in new[]{96,120,144}){
+                var pal=new Size(RunningPlacement.Pixels(164,dpi),RunningPlacement.Pixels(30,dpi));
+                int gap=RunningPlacement.Pixels(4,dpi);
+                foreach(var card in new[]{new Rectangle(-190,700,190,96),new Rectangle(-1600,0,190,96),new Rectangle(-900,5,190,890)}){
+                    var placed=RoundedWindow.LocatePalette(card,workArea,pal,gap);
+                    if(!workArea.Contains(placed)||placed.IntersectsWith(card))throw new InvalidOperationException("palette edge/DPI geometry");
+                }
+                var oversized=RoundedWindow.LocatePalette(workArea,workArea,pal,gap);
+                if(!workArea.Contains(oversized)||oversized.Size!=pal)throw new InvalidOperationException("palette oversized fallback");
+            }
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             await OnlineUpdateFlow.SelfTestAsync();
@@ -697,6 +715,10 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual first start: "+diagnostic);
             }
             await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
+            await WaitTrue(core,"motionPhase==='running' && motionMode==='normal'");
+            await WaitTrue(core,"(()=>{const raw=localStorage.getItem(key),before=layoutGenerationSeen;const stale=decodeLayoutMessage('layout:micro:'+(before+1)+':setup',before,layoutPhaseSent);const fresh=decodeLayoutMessage('layout:normal:'+(before+1)+':running',before,layoutPhaseSent);return stale===null&&fresh?.mode==='normal'&&localStorage.getItem(key)===raw;})()");
+            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan[3].delay<plan[4].delay&&phaseMotionPlan('running','running','micro').length===0;})()");
+            await WaitTrue(core,"phaseAnimations.length===0 && getComputedStyle(document.getElementById('clock')).transform==='none'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
             // Verify the actual embedded Chromium CSS in each timer mode without
@@ -740,9 +762,11 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"document.body.dataset.timerPhase==='result'");
             await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
             RefreshChrome(false);
+            var resultCard=Bounds;var resultView=view.Bounds;
             await WaitTrue(core,"(()=>{const b=document.getElementById('again').getBoundingClientRect(),h=document.querySelector('#result .result-hero').getBoundingClientRect();return b.bottom<=innerHeight&&b.right<=innerWidth&&b.width>0&&b.height>0&&h.bottom<=b.top;})()");
             await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.width>0&&g.height>0&&g.left>=0&&g.right<=b.left&&g.bottom<=innerHeight;})()");
             RefreshChrome(true);
+            if(Bounds!=resultCard||view.Bounds!=resultView||Opacity!=1)throw new InvalidOperationException("result hover changed viewport");
             await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.height>0&&g.right<=b.left&&g.bottom<=innerHeight&&b.bottom<=innerHeight;})()");
             RefreshChrome(false);
             await core.ExecuteScriptAsync("document.getElementById('again').click()");
@@ -1130,16 +1154,20 @@ internal sealed class TimerWindow : RoundedWindow
             for (int i = 0; i < 30 && !TopMost; i++) await Task.Delay(100);
             if (!TopMost || !mini) throw new InvalidOperationException("mini pin");
             RefreshChrome(false);
+            var cardBefore=Bounds;var viewportBefore=view.Bounds;
             if(ChromeShown)throw new InvalidOperationException("mini menu did not hide");
             RefreshChrome(true);
-            if(!ChromeShown)throw new InvalidOperationException("mini menu did not reveal");
+            if(!ChromeShown||Bounds!=cardBefore||view.Bounds!=viewportBefore||ChromePaletteBounds.IntersectsWith(Bounds))throw new InvalidOperationException("detached palette changed card or overlaps");
+            RefreshChrome(false);
+            if(Bounds!=cardBefore||view.Bounds!=viewportBefore)throw new InvalidOperationException("palette hide changed card");
             await CycleCompactAsync();
-            if(!micro||ClientSize.Width>LogicalSize(190,110).Width)throw new InvalidOperationException("micro size");
+            if(!micro||ClientSize.Width>LogicalSize(190,96).Width||ClientSize.Height>LogicalSize(190,96).Height)throw new InvalidOperationException("micro size");
             if(await core.ExecuteScriptAsync("document.body.classList.contains('micro')")!="true")throw new InvalidOperationException("micro layout");
             RefreshChrome(false);
-            if(Math.Abs(Opacity-0.78)>0.01)throw new InvalidOperationException("micro opacity");
+            if(Opacity!=1)throw new InvalidOperationException("micro card alpha must be stable");
+            var microBounds=Bounds;var microView=view.Bounds;
             RefreshChrome(true);
-            if(Opacity!=1)throw new InvalidOperationException("micro hover opacity");
+            if(Opacity!=1||Bounds!=microBounds||view.Bounds!=microView||!ChromeShown)throw new InvalidOperationException("micro hover changed card");
             RefreshChrome(false);
             var finish = await core.ExecuteScriptAsync("""
                 (() => {
