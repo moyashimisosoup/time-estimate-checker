@@ -1,0 +1,9 @@
+時間の見積もりの甘さチェッカー Windows x64 評価版
+
+未署名の評価版です。Setupは、アプリ本体とソースベースの更新ツールを配置します。
+初回インストール・Setupによる再インストール時にはインターネット接続が必要です。
+公式python.orgからPython 3.14.11 x64 embeddable packageを直接取得し、公式公開SHA-256で検証します。
+当方のSetupファイルにはPythonランタイム、PyInstaller、Visual C++再頒布用DLLを別途同梱しません。
+取得したランタイムはこのアプリ専用のフォルダーに置き、PATHや他のPython環境を変更しません。
+Pythonのライセンスは公式パッケージ内のLICENSE.txt、AFソースは同梱MIT通知、アプリ依存関係はアプリ本体のthird-party-noticesを参照してください。
+必要な記録のバックアップを取ってください。正式な署名版ではありません。
