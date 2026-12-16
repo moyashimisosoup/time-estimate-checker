@@ -1,0 +1,5 @@
+# v0.6.16-preview publication receipt and live acceptance
+
+Owner explicitly approved the unsigned Windows app-only v0.6.16-preview on 2026-12-16 JST, conditional on final CI success. No Setup, no Q2–Q4. PR #83 (5 checks), #84 (4 checks) and #87 (3 checks) all succeeded. Approval receipt committed at 65efe2044f5451b17f7b7333d383343e85e9eec4. Publication run 49694527494 succeeded. Release published 2026-12-16 10:38:58 JST; tag resolves to 2525b8b0cea18c5fe0e95ed319abb5335ff6098f; only manifest.json (307 bytes, SHA-256 55e74194563b9015a4b6be0e518ddd9fc5a3302d3bed44355a9611ff3bf5ec92) and timeestimatechecker-preview-update.zip (50523514 bytes, SHA-256 e206a05c0d37bfad86680d65ab0b0430fabb4c1fa4cae98c7ad48e4c2a4090d2) verified uploaded. No new Setup public asset; previous release unchanged.
+
+This follow-up adds independent live public Windows acceptance; it does not trigger the publisher. Test uses anonymous feed check/download from actual public v0.6.15 installation, exact receipt hashes, actual worker apply, rejection, timer compatibility and rollback/switch-back, workset recovery, synthetic data only. Physical owner update and GUI review remain separate.
