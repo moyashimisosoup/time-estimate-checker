@@ -1,6 +1,7 @@
 """Evaluate a Setup that fetches vendor runtime directly; never embeds Python or CRT.
 Hosted Windows CI only. Exact v0.6.17 app ZIP from fixed candidate run.
 """
+import tempfile
 import json,os,shutil,sys,uuid,time,subprocess,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -141,7 +142,7 @@ end;
         assert canary.read_bytes()==b"network-runtime"
         run([install/"af-preview-feed.exe","--help"])
     def fixture():
-        path=Path(os.environ["RUNNER_TEMP"])/("TimeEstimateChecker-restart-"+uuid.uuid4().hex);path.mkdir();return path
+        path=Path(tempfile.gettempdir())/("TimeEstimateChecker-restart-"+uuid.uuid4().hex);path.mkdir();return path
     def uninstall():
         run([next(install.glob("unins*.exe")),"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],timeout=180)
         for _ in range(60):
