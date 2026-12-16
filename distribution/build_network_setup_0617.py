@@ -18,6 +18,8 @@ OLD_SHA="abc2bfb44099a2bad25770f0ee6731889f810e0ffe34afe4f3017baf9f8f829a"
 OLD_MANIFEST="55e74194563b9015a4b6be0e518ddd9fc5a3302d3bed44355a9611ff3bf5ec92"
 OLD_ZIP="e206a05c0d37bfad86680d65ab0b0430fabb4c1fa4cae98c7ad48e4c2a4090d2"
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     hosted_gate();audit()
     assert not os.environ.get("GH_TOKEN") and not os.environ.get("GITHUB_TOKEN")
     tmp=Path(os.environ["RUNNER_TEMP"]);local=Path(os.environ["LOCALAPPDATA"])
@@ -88,17 +90,20 @@ def main():
 var Code: Integer;
 begin
   Result := CheckInstallTarget(NeedsRestart);
-  if Result<>'' then Exit;
+  if Result<>'' then begin Log('Install target rejected: '+Result); Exit; end;
+  Log('Downloading pinned official Python archive');
   Result := '公式Pythonランタイムの取得・検証に失敗しました。インストール先の変更前に停止しました。';
   try
     ExtractTemporaryFile('af-runtime-prepare.exe');
     DownloadTemporaryFile('"""+URL+"""','tec-python.zip','"""+PIN+"""',nil);
     if not Exec(ExpandConstant('{tmp}\\af-runtime-prepare.exe'),
       '"'+ExpandConstant('{tmp}\\tec-python.zip')+'" "'+ExpandConstant('{tmp}\\tec-python-runtime')+'"',
-      ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Code) then Exit;
+      ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Code) then begin Log('Runtime helper launch failed'); Exit; end;
+    Log('Runtime helper exit: '+IntToStr(Code));
     if Code<>0 then Exit;
     Result := '';
   except
+    Log('Runtime preparation exception: '+GetExceptionMessage);
     Result := '公式Pythonランタイムの取得・検証に失敗しました。接続を確認してください。';
   end;
 end;
@@ -124,7 +129,7 @@ end;
         log=work/("setup-"+uuid.uuid4().hex+".log")
         try:run([exe,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/LOG="+str(log)]+(["/DIR="+str(install),"/TASKS=desktopicon"] if first else []),timeout=360)
         except Exception:
-            if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-8000:])
+            if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-16000:])
             raise
     profile=install/"app-dist.json"
     def worker(cmd,*args,expected=0):
