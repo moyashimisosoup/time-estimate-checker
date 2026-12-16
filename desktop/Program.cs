@@ -740,9 +740,11 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"document.body.dataset.timerPhase==='result'");
             await WaitTrue(core,"document.body.classList.contains('micro') && !document.getElementById('result').hidden && getComputedStyle(document.getElementById('again')).position==='fixed'");
             RefreshChrome(false);
+            var resultCard=Bounds;var resultView=view.Bounds;
             await WaitTrue(core,"(()=>{const b=document.getElementById('again').getBoundingClientRect(),h=document.querySelector('#result .result-hero').getBoundingClientRect();return b.bottom<=innerHeight&&b.right<=innerWidth&&b.width>0&&b.height>0&&h.bottom<=b.top;})()");
             await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.width>0&&g.height>0&&g.left>=0&&g.right<=b.left&&g.bottom<=innerHeight;})()");
             RefreshChrome(true);
+            if(Bounds!=resultCard||view.Bounds!=resultView||Opacity!=1)throw new InvalidOperationException("result hover changed viewport");
             await WaitTrue(core,"(()=>{const g=document.querySelector('#result .time-budget-track').getBoundingClientRect(),b=document.getElementById('again').getBoundingClientRect();return g.height>0&&g.right<=b.left&&g.bottom<=innerHeight&&b.bottom<=innerHeight;})()");
             RefreshChrome(false);
             await core.ExecuteScriptAsync("document.getElementById('again').click()");
@@ -1130,16 +1132,20 @@ internal sealed class TimerWindow : RoundedWindow
             for (int i = 0; i < 30 && !TopMost; i++) await Task.Delay(100);
             if (!TopMost || !mini) throw new InvalidOperationException("mini pin");
             RefreshChrome(false);
+            var cardBefore=Bounds;var viewportBefore=view.Bounds;
             if(ChromeShown)throw new InvalidOperationException("mini menu did not hide");
             RefreshChrome(true);
-            if(!ChromeShown)throw new InvalidOperationException("mini menu did not reveal");
+            if(!ChromeShown||Bounds!=cardBefore||view.Bounds!=viewportBefore||ChromePaletteBounds.IntersectsWith(Bounds))throw new InvalidOperationException("detached palette changed card or overlaps");
+            RefreshChrome(false);
+            if(Bounds!=cardBefore||view.Bounds!=viewportBefore)throw new InvalidOperationException("palette hide changed card");
             await CycleCompactAsync();
             if(!micro||ClientSize.Width>LogicalSize(190,110).Width)throw new InvalidOperationException("micro size");
             if(await core.ExecuteScriptAsync("document.body.classList.contains('micro')")!="true")throw new InvalidOperationException("micro layout");
             RefreshChrome(false);
-            if(Math.Abs(Opacity-0.78)>0.01)throw new InvalidOperationException("micro opacity");
+            if(Opacity!=1)throw new InvalidOperationException("micro card alpha must be stable");
+            var microBounds=Bounds;var microView=view.Bounds;
             RefreshChrome(true);
-            if(Opacity!=1)throw new InvalidOperationException("micro hover opacity");
+            if(Opacity!=1||Bounds!=microBounds||view.Bounds!=microView||!ChromeShown)throw new InvalidOperationException("micro hover changed card");
             RefreshChrome(false);
             var finish = await core.ExecuteScriptAsync("""
                 (() => {

@@ -258,14 +258,8 @@ body.desktop-direct #estimateWrap{display:none}
 body.desktop-direct #desktopEntry{display:grid;gap:8px}
 body.desktop-direct #form{gap:12px}
 body.desktop-direct #form #title,body.desktop-direct #form #directValue{border:0;border-bottom:1px solid var(--line);border-radius:6px;background:transparent;box-shadow:none;min-height:44px;padding:8px 6px;transform:none}
-/* F4: short, local phase entrance; never animate window bounds, graph or hit targets. */
-@keyframes timer-arrive{from{opacity:.72}to{opacity:1}}
-@media(prefers-reduced-motion:no-preference){
- body.desktop-direct[data-timer-phase=setup] #setup:not([hidden]),
- body.desktop-direct[data-timer-phase=running] #running:not([hidden]),
- body.desktop-direct[data-timer-phase=result] #result:not([hidden]){animation:timer-arrive 160ms ease-out}
-}
-@media(prefers-reduced-motion:reduce){body.desktop-direct #setup,body.desktop-direct #running,body.desktop-direct #result{animation:none!important}}
+/* F8: content settles after native layout acknowledgement, no hover reflow. */
+body.desktop-direct #clock{font-variant-numeric:tabular-nums}
 /* F2/F3: calm input focus and a local, opaque suggestion list in the timer only. */
 body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:none;border-bottom-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);transform:none}
 @media(forced-colors:active){body.desktop-direct #form #title:focus,body.desktop-direct #form #directValue:focus{outline:2px solid Highlight;outline-offset:-2px}}
@@ -906,12 +900,45 @@ const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!
 const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
-let layoutPhaseSent="", layoutGenerationSeen=0;
+let layoutPhaseSent="", layoutGenerationSeen=0, motionPhase="",motionTicket=0,phaseAnimations=[];
+const motionPreference=matchMedia("(prefers-reduced-motion: reduce)");
+function cancelPhaseMotion(){motionTicket++;for(const a of phaseAnimations)a.cancel();phaseAnimations=[];}
+motionPreference.addEventListener("change",cancelPhaseMotion);
+function playPhaseMotion(phase,mode){
+ const prior=motionPhase;motionPhase=phase;cancelPhaseMotion();
+ if(!prior||prior===phase||motionPreference.matches||document.visibilityState==="hidden")return;
+ const ticket=motionTicket;
+ // Native geometry and layout classes are committed before reading the final layout.
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(ticket!==motionTicket||motionPreference.matches)return;
+  const slide=(el,x,y,delay,duration)=>{
+   if(!el||!el.getClientRects().length||!el.animate)return;
+   const a=el.animate([{opacity:.45,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"none"}],{duration,delay,easing:"cubic-bezier(.22,.72,.24,1)",fill:"backwards"});
+   phaseAnimations.push(a);a.onfinish=()=>{phaseAnimations=phaseAnimations.filter(x=>x!==a);};
+  };
+  if(phase==="running"&&prior==="setup"){
+   slide($("clock"),mode==="micro"?-12:-24,0,0,250);
+   slide($("timerLabel"),0,-5,15,210);
+   slide($("bar"),-8,0,40,210);
+   slide($("pause"),-10,0,55,230);
+   slide($("finish"),0,-9,90,230);
+  }else if(phase==="result"){
+   slide($("result").querySelector(".result-hero"),0,-8,0,220);
+   slide($("result").querySelector(".time-budget"),-8,0,30,210);
+   slide($("again"),-10,0,70,210);
+  }else if(phase==="setup"){
+   slide($("title"),0,-7,0,200);
+   slide($("directRow"),-10,0,30,210);
+   slide($("form").querySelector('button[type="submit"]'),0,-8,65,210);
+  }
+ }));
+}
 function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;document.body.dataset.timerPhase=phase==="paused"?"running":phase;window.chrome.webview.postMessage("phase:"+phase);}}
 if(directEntry)window.chrome.webview.addEventListener("message",e=>{
  const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
  if(!m||Number(m[2])<=layoutGenerationSeen)return;
  layoutGenerationSeen=Number(m[2]);document.body.classList.toggle("mini",m[1]!=="normal");document.body.classList.toggle("micro",m[1]==="micro");
+ playPhaseMotion(document.body.dataset.timerPhase||"setup",m[1]);
  $("mini").textContent=m[1]==="normal"?"小さく":m[1]==="mini"?"さらに小さく":"通常に戻す";
  $("mini").setAttribute("aria-pressed",String(m[1]!=="normal"));
 });
