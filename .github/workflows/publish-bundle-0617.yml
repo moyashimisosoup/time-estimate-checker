@@ -1,0 +1,44 @@
+name: Publish exact v0.6.17 app and network Setup
+on:
+  push:
+    branches: ['release/v0.6.17-preview']
+    paths: ['distribution/release-0617-approved.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tec-preview-publish
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'moyashimisosoup/time-estimate-checker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python distribution/publish_bundle_0617.py
+  publish:
+    needs: prepare
+    if: github.repository == 'moyashimisosoup/time-estimate-checker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python distribution/publish_bundle_0617.py --publish
