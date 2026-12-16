@@ -21,7 +21,9 @@ internal class RoundedWindow : Form
     private ToolPalette? palette;
     private Control? contentView;
     private double animationFrom, animationTo;
-    private bool paletteAnimating;
+    private bool paletteAnimating, geometryChanging;
+    protected void BeginGeometryChange(){geometryChanging=true;HidePaletteImmediately();}
+    protected void EndGeometryChange(){geometryChanging=false;PlacePalette();if(autoHide){hideAfter=Environment.TickCount64+ChromeHideGraceMs;SetPaletteTarget(PointerNearPalette(),false);}}
     // No activation on pointer reveal; explicit keyboard entry remains available.
     private sealed class ToolPalette : Form
     {
@@ -214,6 +216,9 @@ internal class RoundedWindow : Form
             }else{
                 revealTimer.Stop();HidePaletteImmediately();
                 if(chrome.Parent!=this){Controls.Add(chrome);chrome.Dock=DockStyle.Top;chrome.SendToBack();}
+                // A hidden shown-once Form remains in Application.OpenForms.
+                // Dispose the retired tool palette after restoring its controls.
+                if(palette!=null){palette.Dispose();palette=null;}
                 ApplyChromeMetrics();chrome.Visible=true;Opacity=1;
             }
         }finally{ResumeLayout(true);}
@@ -235,10 +240,10 @@ internal class RoundedWindow : Form
     }
     private void PlacePalette()
     {
-        if(!autoHide||palette is not {IsDisposed:false}||!IsHandleCreated)return;
+        if(geometryChanging||!autoHide||palette is not {IsDisposed:false}||!IsHandleCreated)return;
         var bounds=PaletteBounds();if(palette.Bounds!=bounds)palette.Bounds=bounds;
     }
-    private bool CanShowPalette=>autoHide&&Visible&&WindowState!=FormWindowState.Minimized&&!IsDisposed&&palette is {IsDisposed:false};
+    private bool CanShowPalette=>!geometryChanging&&autoHide&&Visible&&WindowState!=FormWindowState.Minimized&&!IsDisposed&&palette is {IsDisposed:false};
     private bool PointerNearPalette()
     {
         var p=Cursor.Position;

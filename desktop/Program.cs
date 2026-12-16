@@ -251,7 +251,7 @@ internal sealed class TimerWindow : RoundedWindow
     private void ApplyLayout(string target,RunningPlacement? position,bool center)
     {
         if(layoutApplying)return;
-        layoutApplying=true;
+        layoutApplying=true;BeginGeometryChange();SuspendLayout();
         try{
             if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;
             var screen=position==null?Screen.FromRectangle(Bounds):
@@ -264,16 +264,23 @@ internal sealed class TimerWindow : RoundedWindow
             SetGlass(micro);SetAutoHideChrome(mini);
             SetQuietChrome(true);
             if(mini)SetChromeDescription(compactSize,micro?"通常に戻す（Ctrl+M）":"さらに小さく（Ctrl+M）");
-            MinimumSize=LogicalSize(micro?190:mini?232:310,micro?110:mini?148:260);
-            int w=micro?190:mini?280:350,h=micro?110:mini?184:center?286:310;
-            if(!center&&position?.Mode==target){w=Math.Clamp(position.Width,micro?190:mini?232:310,1000);h=Math.Clamp(position.Height,micro?110:mini?148:260,1000);}
-            ClientSize=LogicalSize(w,h);
+            int minW=micro?190:mini?232:310,minH=micro?96:mini?148:260;
+            int w=micro?190:mini?280:350,h=micro?96:mini?184:center?286:310;
+            if(!center&&position?.Mode==target){
+                w=Math.Clamp(position.Width,minW,1000);
+                // Migrate only the former pocket default, not arbitrary user sizes.
+                h=Math.Clamp(micro&&position.Width==190&&position.Height==110?96:position.Height,minH,1000);
+            }
             var area=screen.WorkingArea;
-            if(center||position==null)
-                Location=new Point(area.Left+Math.Max(0,(area.Width-Width)/2),area.Top+Math.Max(0,(area.Height-Height)/2));
-            else Bounds=position.Locate(area,DeviceDpi,Size);
-            ClampToScreen();PublishLayout();
-        }finally{layoutApplying=false;}
+            var size=SizeFromClientSize(LogicalSize(w,h));
+            var destination=center||position==null
+                ?new Rectangle(area.Left+Math.Max(0,(area.Width-size.Width)/2),area.Top+Math.Max(0,(area.Height-size.Height)/2),Math.Min(area.Width,size.Width),Math.Min(area.Height,size.Height))
+                :position.Locate(area,DeviceDpi,size);
+            // On the same monitor, avoid an intermediate size followed by a move.
+            MinimumSize=Size.Empty;Bounds=destination;MinimumSize=LogicalSize(minW,minH);
+            ClampToScreen();
+        }finally{ResumeLayout(true);layoutApplying=false;EndGeometryChange();}
+        PublishLayout();
     }
     private void OnLayoutPhase(string phase)
     {
@@ -332,9 +339,9 @@ internal sealed class TimerWindow : RoundedWindow
         if(!micro)
         {
             micro=true;SetGlass(true);
-            MinimumSize=LogicalSize(190,110);
+            MinimumSize=LogicalSize(190,96);
             await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.add('micro')");
-            ClientSize=LogicalSize(190,110);
+            ClientSize=LogicalSize(190,96);
             ClampToScreen();
         }
         else
@@ -1139,7 +1146,7 @@ internal sealed class TimerWindow : RoundedWindow
             RefreshChrome(false);
             if(Bounds!=cardBefore||view.Bounds!=viewportBefore)throw new InvalidOperationException("palette hide changed card");
             await CycleCompactAsync();
-            if(!micro||ClientSize.Width>LogicalSize(190,110).Width)throw new InvalidOperationException("micro size");
+            if(!micro||ClientSize.Width>LogicalSize(190,96).Width||ClientSize.Height>LogicalSize(190,96).Height)throw new InvalidOperationException("micro size");
             if(await core.ExecuteScriptAsync("document.body.classList.contains('micro')")!="true")throw new InvalidOperationException("micro layout");
             RefreshChrome(false);
             if(Opacity!=1)throw new InvalidOperationException("micro card alpha must be stable");
