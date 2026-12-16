@@ -21,7 +21,7 @@ internal class RoundedWindow : Form
     private ToolPalette? palette;
     private Control? contentView;
     private double animationFrom, animationTo;
-    private bool paletteAnimating, geometryChanging;
+    private bool paletteAnimating, geometryChanging, dismissedUntilExit;
     protected void BeginGeometryChange(){geometryChanging=true;HidePaletteImmediately();}
     protected void EndGeometryChange(){geometryChanging=false;PlacePalette();if(autoHide){hideAfter=Environment.TickCount64+ChromeHideGraceMs;SetPaletteTarget(PointerNearPalette(),false);}}
     // No activation on pointer reveal; explicit keyboard entry remains available.
@@ -202,7 +202,7 @@ internal class RoundedWindow : Form
     {
         SuspendLayout();
         try{
-            autoHide=compact;keyboardReveal=false;hideAfter=0;
+            autoHide=compact;keyboardReveal=false;dismissedUntilExit=false;hideAfter=0;
             title.Visible=true;
             if(quietChrome)title.Text="";
             foreach(var btn in controls.Controls.OfType<ChromeButton>())btn.UseCompact(compact);
@@ -230,13 +230,23 @@ internal class RoundedWindow : Form
         // The card never changes alpha on pointer movement; only palette fades.
         Opacity=1;
     }
+    internal static Rectangle LocatePalette(Rectangle card,Rectangle area,Size preferred,int gap)
+    {
+        int w=Math.Min(area.Width,preferred.Width),h=Math.Min(area.Height,preferred.Height);
+        int x=Math.Clamp(card.Right-w,area.Left,area.Right-w);
+        int y=Math.Clamp(card.Top,area.Top,area.Bottom-h);
+        if(card.Top-gap-h>=area.Top)return new Rectangle(x,card.Top-gap-h,w,h);
+        if(card.Bottom+gap+h<=area.Bottom)return new Rectangle(x,card.Bottom+gap,w,h);
+        if(card.Right+gap+w<=area.Right)return new Rectangle(card.Right+gap,y,w,h);
+        if(card.Left-gap-w>=area.Left)return new Rectangle(card.Left-gap-w,y,w,h);
+        // Oversized custom window: keep controls reachable within the work area.
+        // Only the small palette rectangle may overlap the card in this case.
+        return new Rectangle(x,Math.Clamp(card.Top,area.Top,area.Bottom-h),w,h);
+    }
     private Rectangle PaletteBounds()
     {
         var area=Screen.FromRectangle(Bounds).WorkingArea;
-        int w=Math.Min(area.Width,ScaleDip((glass?28:32)*controls.Controls.Count+20)),h=ScaleDip(30),gap=ScaleDip(4);
-        int x=Math.Clamp(Right-w,area.Left,Math.Max(area.Left,area.Right-w));
-        int y=Top-h-gap>=area.Top?Top-h-gap:Math.Min(area.Bottom-h,Bottom+gap);
-        return new Rectangle(x,Math.Max(area.Top,y),w,h);
+        return LocatePalette(Bounds,area,new Size(ScaleDip((glass?28:32)*controls.Controls.Count+20),ScaleDip(30)),ScaleDip(4));
     }
     private void PlacePalette()
     {
@@ -251,8 +261,13 @@ internal class RoundedWindow : Form
         if(palette is not {Visible:true})return false;
         var r=palette.Bounds;
         // Only a narrow geometric bridge keeps the palette alive, never an HWND.
-        var bridge=Rectangle.FromLTRB(r.Left,Math.Min(r.Top,Top),r.Right,Math.Max(r.Bottom,Bottom));
-        return r.Contains(p)||bridge.Contains(p);
+        Rectangle bridge;
+        if(r.Bottom<=Top)bridge=Rectangle.FromLTRB(Math.Max(r.Left,Left),r.Bottom,Math.Min(r.Right,Right),Top);
+        else if(r.Top>=Bottom)bridge=Rectangle.FromLTRB(Math.Max(r.Left,Left),Bottom,Math.Min(r.Right,Right),r.Top);
+        else if(r.Left>=Right)bridge=Rectangle.FromLTRB(Right,Math.Max(r.Top,Top),r.Left,Math.Min(r.Bottom,Bottom));
+        else if(r.Right<=Left)bridge=Rectangle.FromLTRB(r.Right,Math.Max(r.Top,Top),Left,Math.Min(r.Bottom,Bottom));
+        else bridge=Rectangle.Empty;
+        return r.Contains(p)||(bridge.Width>0&&bridge.Height>0&&bridge.Contains(p));
     }
     private void HidePaletteImmediately()
     {
@@ -261,7 +276,7 @@ internal class RoundedWindow : Form
     }
     private void DismissPaletteKeyboard()
     {
-        keyboardReveal=false;
+        keyboardReveal=false;dismissedUntilExit=PointerNearPalette();
         if(!IsDisposed){Activate();contentView?.Focus();}
         RefreshChrome(false);
     }
@@ -283,7 +298,9 @@ internal class RoundedWindow : Form
     private void PollChrome()
     {
         if(!CanShowPalette){HidePaletteImmediately();return;}
-        bool interacting=PointerNearPalette()||keyboardReveal||controls.ContainsFocus;
+        bool pointer=PointerNearPalette();
+        if(!pointer)dismissedUntilExit=false;
+        bool interacting=(!dismissedUntilExit&&pointer)||keyboardReveal||controls.ContainsFocus;
         long now=Environment.TickCount64;
         if(interacting){hideAfter=now+ChromeHideGraceMs;SetPaletteTarget(true,false);}
         else if(now>=hideAfter)SetPaletteTarget(false,false);
@@ -306,7 +323,7 @@ internal class RoundedWindow : Form
     {
         if(!autoHide)return;
         if(keyboardReveal){DismissPaletteKeyboard();return;}
-        keyboardReveal=true;RefreshChrome(true);
+        keyboardReveal=true;dismissedUntilExit=false;RefreshChrome(true);
         if(palette is {Visible:true}){palette.Activate();controls.Controls.OfType<Button>().FirstOrDefault(btn=>btn.Visible)?.Focus();}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)

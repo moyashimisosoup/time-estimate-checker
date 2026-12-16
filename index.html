@@ -900,47 +900,87 @@ const isolatedDesktop=location.origin==="https://time-estimate-checker.local"&&!
 const desktopDual=isolatedDesktop&&window.tecDesktopDual===true;
 const desktopRole=desktopDual?window.tecDesktopRole:null;
 const directEntry=desktopRole==="timer", E=makeDesktopEntry();
-let layoutPhaseSent="", layoutGenerationSeen=0, motionPhase="",motionTicket=0,phaseAnimations=[];
+let layoutPhaseSent="",layoutGenerationSeen=0,motionPhase="",motionMode="",motionTicket=0,phaseAnimations=[],motionOrigin=null;
 const motionPreference=matchMedia("(prefers-reduced-motion: reduce)");
 function cancelPhaseMotion(){motionTicket++;for(const a of phaseAnimations)a.cancel();phaseAnimations=[];}
 motionPreference.addEventListener("change",cancelPhaseMotion);
+if(directEntry){
+ // Never delay a user's next input or leave a translated hit target under a click.
+ document.addEventListener("pointerdown",cancelPhaseMotion,{capture:true,passive:true});
+ document.addEventListener("keydown",cancelPhaseMotion,true);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelPhaseMotion();});
+}
+function captureMotionOrigin(){
+ if(!directEntry||motionPreference.matches||$("setup").hidden)return;
+ const r=$("directValue").getBoundingClientRect();
+ if(r.width&&r.height)motionOrigin={x:(r.left+r.width/2)/Math.max(1,innerWidth),y:(r.top+r.height/2)/Math.max(1,innerHeight)};
+}
+function phaseMotionPlan(prior,phase,mode){
+ if(prior===phase||!prior)return [];
+ if(phase==="running"&&prior==="setup")return [
+  {id:"clock",x:mode==="micro"?-12:-24,y:0,delay:0,duration:250},
+  {id:"timerLabel",x:0,y:-5,delay:15,duration:210},
+  {id:"bar",x:-8,y:0,delay:40,duration:210},
+  {id:"pause",x:-10,y:0,delay:55,duration:230},
+  {id:"finish",x:0,y:-9,delay:90,duration:230}];
+ if(phase==="result")return [
+  {selector:"#result .result-hero",x:0,y:-8,delay:0,duration:220},
+  {selector:"#result .time-budget",x:-8,y:0,delay:30,duration:210},
+  {id:"again",x:-10,y:0,delay:70,duration:210}];
+ if(phase==="setup")return [
+  {id:"title",x:0,y:-7,delay:0,duration:200},
+  {id:"directRow",x:-10,y:0,delay:30,duration:210},
+  {selector:'#form button[type="submit"]',x:0,y:-8,delay:65,duration:210}];
+ return [];
+}
 function playPhaseMotion(phase,mode){
- const prior=motionPhase;motionPhase=phase;cancelPhaseMotion();
- if(!prior||prior===phase||motionPreference.matches||document.visibilityState==="hidden")return;
+ const prior=motionPhase,oldMode=motionMode;motionPhase=phase;motionMode=mode;
+ if(prior===phase){if(oldMode!==mode)cancelPhaseMotion();return;}
+ cancelPhaseMotion();
+ const plan=phaseMotionPlan(prior,phase,mode),origin=motionOrigin;motionOrigin=null;
+ if(!plan.length||motionPreference.matches||document.visibilityState==="hidden")return;
  const ticket=motionTicket;
- // Native geometry and layout classes are committed before reading the final layout.
+ // Native geometry and layout classes are committed before reading final layout.
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if(ticket!==motionTicket||motionPreference.matches)return;
-  const slide=(el,x,y,delay,duration)=>{
-   if(!el||!el.getClientRects().length||!el.animate)return;
-   const a=el.animate([{opacity:.45,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"none"}],{duration,delay,easing:"cubic-bezier(.22,.72,.24,1)",fill:"backwards"});
-   phaseAnimations.push(a);a.onfinish=()=>{phaseAnimations=phaseAnimations.filter(x=>x!==a);};
-  };
-  if(phase==="running"&&prior==="setup"){
-   slide($("clock"),mode==="micro"?-12:-24,0,0,250);
-   slide($("timerLabel"),0,-5,15,210);
-   slide($("bar"),-8,0,40,210);
-   slide($("pause"),-10,0,55,230);
-   slide($("finish"),0,-9,90,230);
-  }else if(phase==="result"){
-   slide($("result").querySelector(".result-hero"),0,-8,0,220);
-   slide($("result").querySelector(".time-budget"),-8,0,30,210);
-   slide($("again"),-10,0,70,210);
-  }else if(phase==="setup"){
-   slide($("title"),0,-7,0,200);
-   slide($("directRow"),-10,0,30,210);
-   slide($("form").querySelector('button[type="submit"]'),0,-8,65,210);
+  for(const item of plan){
+   const el=item.id?$(item.id):document.querySelector(item.selector);
+   if(!el||!el.getClientRects().length||!el.animate)continue;
+   let {x,y}=item;
+   if(item.id==="clock"&&origin){
+    const r=el.getBoundingClientRect(),limit=mode==="micro"?12:28;
+    // Continue in the direction of the preceding estimate input, without
+    // attempting a large across-monitor movement or moving native bounds.
+    const dx=origin.x*innerWidth-(r.left+r.width/2),dy=origin.y*innerHeight-(r.top+r.height/2);
+    x=Math.abs(dx)>3?Math.max(-limit,Math.min(limit,dx)):x;
+    y=Math.max(-12,Math.min(12,dy));
+   }
+   const a=el.animate([{opacity:.45,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"none"}],
+    {duration:item.duration,delay:item.delay,easing:"cubic-bezier(.22,.72,.24,1)",fill:"backwards"});
+   phaseAnimations.push(a);a.onfinish=()=>{phaseAnimations=phaseAnimations.filter(v=>v!==a);};
   }
  }));
 }
-function sendLayoutPhase(){if(!directEntry)return;const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";if(phase!==layoutPhaseSent){layoutPhaseSent=phase;document.body.dataset.timerPhase=phase==="paused"?"running":phase;window.chrome.webview.postMessage("phase:"+phase);}}
+function decodeLayoutMessage(raw,seen,expected){
+ const m=typeof raw==="string"&&raw.match(/^layout:(normal|mini|micro):(\d+):(setup|running|paused|result|worksets)$/);
+ if(!m||!Number.isSafeInteger(Number(m[2]))||Number(m[2])<=seen||m[3]!==expected)return null;
+ return {mode:m[1],generation:Number(m[2]),phase:m[3]};
+}
+function sendLayoutPhase(){
+ if(!directEntry)return;
+ const phase=state.active?(state.active.status==="paused"?"paused":"running"):last?"result":worksetsOpen?"worksets":"setup";
+ if(phase===layoutPhaseSent)return;
+ const visiblePhase=phase==="paused"?"running":phase;
+ if(visiblePhase!==document.body.dataset.timerPhase)cancelPhaseMotion();
+ layoutPhaseSent=phase;document.body.dataset.timerPhase=visiblePhase;window.chrome.webview.postMessage("phase:"+phase);
+}
 if(directEntry)window.chrome.webview.addEventListener("message",e=>{
- const m=typeof e.data==="string"&&e.data.match(/^layout:(normal|mini|micro):(\d+)$/);
- if(!m||Number(m[2])<=layoutGenerationSeen)return;
- layoutGenerationSeen=Number(m[2]);document.body.classList.toggle("mini",m[1]!=="normal");document.body.classList.toggle("micro",m[1]==="micro");
- playPhaseMotion(document.body.dataset.timerPhase||"setup",m[1]);
- $("mini").textContent=m[1]==="normal"?"小さく":m[1]==="mini"?"さらに小さく":"通常に戻す";
- $("mini").setAttribute("aria-pressed",String(m[1]!=="normal"));
+ const m=decodeLayoutMessage(e.data,layoutGenerationSeen,layoutPhaseSent);
+ if(!m)return;
+ layoutGenerationSeen=m.generation;document.body.classList.toggle("mini",m.mode!=="normal");document.body.classList.toggle("micro",m.mode==="micro");
+ playPhaseMotion(m.phase==="paused"?"running":m.phase,m.mode);
+ $("mini").textContent=m.mode==="normal"?"小さく":m.mode==="mini"?"さらに小さく":"通常に戻す";
+ $("mini").setAttribute("aria-pressed",String(m.mode!=="normal"));
 });
 let directMode="duration", directDraft={duration:"",deadline:""},directComposing=false;
 function directError(s=""){ $("directError").textContent=s;$("directError").hidden=!s;$("directValue").setAttribute("aria-invalid",String(!!s)); }
@@ -1343,7 +1383,7 @@ let renderedResult=null;
 function resultTime(ms){if(ms===0)return "0秒";if(ms<60000)return ms<1000?"1秒未満":Math.floor(ms/1000)+"秒";if(ms<3600000)return (Math.round(ms/6000)/10)+"分";const total=Math.round(ms/60000),hours=Math.floor(total/60),minutes=total%60;return hours+"時間"+(minutes?minutes+"分":"");}
 function resultLine(label,value,pct,plan,d){const row=node("div",null,"result-line");row.append(node("span",label,"result-label"),node("strong",resultTime(value)));const track=node("div",null,"result-track"),fill=node("div",null,"result-fill");track.setAttribute("aria-hidden","true");fill.style.width=pct+"%";if(plan)fill.classList.add("result-plan");else{const work=node("span",null,"result-segment result-work");work.style.width=d.workPct+"%";fill.append(work);if(d.pausePct>0){const pause=node("span",null,"result-segment result-pause");pause.style.width=d.pausePct+"%";fill.append(pause);}}track.append(fill);row.append(track);return row;}
 function renderResult(r){if(renderedResult===r)return;const fresh=renderedResult?.id!==r.id;renderedResult=r;const d=C.resultData(r),box=$("summary");box.classList.remove("result-reveal");box.replaceChildren();if(r.title)box.append(node("p",r.title,"result-task"));const hero=node("div",null,"result-hero"),actual=node("div",resultTime(d.actual),"result-actual");const label=node("small","実際の時間");actual.append(label);hero.append(actual);if(d.ratio!==null){const status=node("div",null,"result-status");status.append(node("small","想定時間の"),node("span",ratioText(d.ratio),"result-ratio"),node("small",d.difference>0?"見積もりより長く":d.difference<0?"見積もりより短く":"見積もりどおり"));const natural=C.naturalRatio(d.ratio);if(natural)status.append(node("small",natural,"result-natural"));hero.append(status);}box.append(hero,makeBudget(d.estimate,d.actual));const detail=node("details",null,"result-chart-detail");detail.append(node("summary","時間の内訳"));const chart=node("div",null,"result-chart");if(d.estimate!==null)chart.append(resultLine("見積もり",d.estimate,d.estimatePct,true,d));chart.append(resultLine("実績",d.actual,d.actualPct,false,d));detail.append(chart);box.append(detail);if(d.pause>0){const keys=node("div",null,"result-breakdown");for(const [name,val,cls] of [["実作業",d.work,"result-work"],["中断",d.pause,"result-pause"]]){const key=node("span");key.append(node("i",null,"result-key "+cls),document.createTextNode(name+" "+resultTime(val)));keys.append(key);}box.append(keys);}else if(d.pause===null)box.append(node("p","実作業・中断の内訳は不明","result-note"));if(d.estimate===null)box.append(node("p","見積もりなし","result-note"));else if(d.difference!==0)box.append(node("p",resultTime(Math.abs(d.difference))+(d.difference>0?" 超過":" 早く完了"),"result-note"));if(fresh){void box.offsetWidth;box.classList.add("result-reveal");}}
-function render(){const a=state.active;$("setup").hidden=!!a||!!last||worksetsOpen;$("worksetContext").hidden=!worksetDraft;$("worksetContextText").textContent=worksetDraft?"作業セットの項目":"";$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();sendLayoutPhase();}
+function render(){const a=state.active;if(a)captureMotionOrigin();$("setup").hidden=!!a||!!last||worksetsOpen;$("worksetContext").hidden=!worksetDraft;$("worksetContextText").textContent=worksetDraft?"作業セットの項目":"";$("running").hidden=!a;$("result").hidden=!!a||!last;if(a){$("task").textContent=a.title||"名称なし";const paused=a.status==="paused",pause=$("pause"),label=paused?"再開":"中断";pause.querySelector(".micro-label").textContent=label;pause.title=label;pause.setAttribute("aria-label",label);pause.classList.toggle("paused",paused);tick();}if(last)renderResult(last);else renderedResult=null;renderHistory();sendLayoutPhase();}
 let backtestRecords=null,backtestCache=null;
 const trialPrefix="time-estimate-checker.prediction-trial.v1.";
 function readTrials(){

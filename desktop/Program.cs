@@ -246,7 +246,7 @@ internal sealed class TimerWindow : RoundedWindow
     private void PublishLayout()
     {
         if(view.CoreWebView2!=null)
-            view.CoreWebView2.PostWebMessageAsString("layout:"+LayoutMode+":"+(++layoutGeneration));
+            view.CoreWebView2.PostWebMessageAsString("layout:"+LayoutMode+":"+(++layoutGeneration)+":"+layoutPhase);
     }
     private void ApplyLayout(string target,RunningPlacement? position,bool center)
     {
@@ -642,6 +642,17 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("custom tray icon not initialized");
             using (var shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
                 if (shellIcon == null) throw new InvalidOperationException("executable icon missing");
+            var workArea=new Rectangle(-1600,0,1600,900);
+            foreach(int dpi in new[]{96,120,144}){
+                var pal=new Size(RunningPlacement.Pixels(164,dpi),RunningPlacement.Pixels(30,dpi));
+                int gap=RunningPlacement.Pixels(4,dpi);
+                foreach(var card in new[]{new Rectangle(-190,700,190,96),new Rectangle(-1600,0,190,96),new Rectangle(-900,5,190,890)}){
+                    var placed=RoundedWindow.LocatePalette(card,workArea,pal,gap);
+                    if(!workArea.Contains(placed)||placed.IntersectsWith(card))throw new InvalidOperationException("palette edge/DPI geometry");
+                }
+                var oversized=RoundedWindow.LocatePalette(workArea,workArea,pal,gap);
+                if(!workArea.Contains(oversized)||oversized.Size!=pal)throw new InvalidOperationException("palette oversized fallback");
+            }
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             await OnlineUpdateFlow.SelfTestAsync();
@@ -704,6 +715,10 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual first start: "+diagnostic);
             }
             await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
+            await WaitTrue(core,"motionPhase==='running' && motionMode==='normal'");
+            await WaitTrue(core,"(()=>{const raw=localStorage.getItem(key),before=layoutGenerationSeen;const stale=decodeLayoutMessage('layout:micro:'+(before+1)+':setup',before,layoutPhaseSent);const fresh=decodeLayoutMessage('layout:normal:'+(before+1)+':running',before,layoutPhaseSent);return stale===null&&fresh?.mode==='normal'&&localStorage.getItem(key)===raw;})()");
+            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan[3].delay<plan[4].delay&&phaseMotionPlan('running','running','micro').length===0;})()");
+            await WaitTrue(core,"phaseAnimations.length===0 && getComputedStyle(document.getElementById('clock')).transform==='none'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
             // Verify the actual embedded Chromium CSS in each timer mode without
