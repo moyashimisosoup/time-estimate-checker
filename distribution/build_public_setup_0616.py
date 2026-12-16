@@ -75,7 +75,12 @@ def main():
     assert any(x["original"].startswith("inno/") for x in mapping)
     for n in ["CPython-3.12.10-license.rst","PyInstaller-6.22.3-COPYING.txt"]:
         add_notice(ROOT/"distribution/notices"/n,"upstream/"+n)
+    sources=json.loads((ROOT/"distribution/notices/setup-0616-sources.json").read_text(encoding="utf-8"))
+    for item in sources:add_notice(ROOT/"distribution/notices"/item["name"],item["repo"]+"@"+item["ref"]+"/"+item["path"])
     assert "OpenSSL" in (ROOT/"distribution/notices/CPython-3.12.10-license.rst").read_text(encoding="utf-8")
+    # Present downstream CRT restrictions for affirmative acceptance before installation.
+    terms=ROOT/"distribution/notices/SETUP-PREVIEW-TERMS.txt"
+    add_notice(terms,"SETUP-PREVIEW-TERMS.txt")
     add_notice(payload/"AF-WINDOWS-MIT.txt","AF-WINDOWS-MIT.txt")
     compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6"/"ISCC.exe"
     assert compiler.is_file()
@@ -89,6 +94,8 @@ def main():
     trusted=receipt["manifest_sha256"]
     installer.render(dict(p,exe="AFLauncher.exe"),iss,build_root=payload,allowlist=names,bootstrap_sha256=trusted)
     text=iss.read_text(encoding="utf-8-sig")
+    assert text.count("[Setup]\n")==1
+    text=text.replace("[Setup]\n","[Setup]\nLicenseFile="+str(terms)+"\n")
     anchor="    if BootstrapExit<>0 then RaiseException('Bootstrap failed. Existing data retained; inspect recovery status.');"
     assert text.count(anchor)==1
     text=text.replace(anchor,anchor+"\n"+

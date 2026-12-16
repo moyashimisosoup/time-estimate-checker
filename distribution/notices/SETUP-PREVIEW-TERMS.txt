@@ -1,0 +1,18 @@
+時間の見積もりの甘さチェッカー Windows 評価版 / Preview Setup
+
+未署名の評価版です。Windows上での評価用途を想定しています。
+第三者ライブラリには各権利者のライセンスが適用され、インストール先の third-party-notices に原文・索引を同梱します。本条項はそれらの権利を制限するものではありません。
+
+Microsoft Distributable Code (Microsoft Corporation)
+Microsoftの再頒布可能コードについて、以下に同意して使用します。
+- Microsoftの著作権、商標、特許表示を変更・削除しません。
+- Microsoftによる提供・推奨と誤認させる商標使用をしません。
+- MicrosoftのOS、ランタイム技術、アプリケーションプラットフォーム以外で動作させる目的で配布しません。
+- 悪意のある、欺瞞的な、違法なプログラムに組み込みません。
+- Microsoftのコードを許諾範囲外で改変、再配布しません。再配布する場合、適用されるMicrosoftの条件を確認し、受領者にも同等以上の保護条件への同意を求めます。
+- 適用される輸出入・その他の法令を遵守します。
+Microsoftの再配布条件: https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+CPython Windows binary conditions are included in the installed notices.
+No additional Microsoft rights are granted by this application.
+
+本アプリは現状有姿の評価版です。保証や責任制限は適用法令の許す範囲に限られます。必要な記録のバックアップを取ってください。
