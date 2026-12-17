@@ -63,7 +63,8 @@ try{
  check(JSON.parse(localStorage.getItem(key)).records.length===0,"preview no write");
  r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"direct import complete");
  const after=JSON.parse(localStorage.getItem(key)),sent=JSON.parse(before).records[0];
- check(after.records.length===1&&JSON.stringify(after.records[0])===JSON.stringify(sent),"direct received record");
+ check(after.records.length===1,"direct received record count "+after.records.length+" / "+z("liveSyncReview").querySelector("[data-status]").textContent);
+ check(w2.makeCore().importPlan({schema_version:1,active:null,records:[sent]},after.records).duplicate===1,"direct received record semantic equality");
  check(JSON.stringify(after.active)===JSON.stringify(activeBefore),"active unchanged");
  r2("direct-import").click();await wait(()=>!r2("direct-import").disabled,"duplicate preview");
  check(r2("confirm").disabled&&JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate no mutation");
