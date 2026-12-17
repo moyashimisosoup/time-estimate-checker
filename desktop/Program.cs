@@ -742,6 +742,10 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null||!analysis.HasUnifiedChrome)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
             await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
+            if(File.Exists(Path.Combine(AppContext.BaseDirectory,"assets","pilot-runtime.json"))){
+                await WaitTrue(second,"typeof window.supabase?.createClient==='function' && document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
+                await WaitTrue(core,"document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
+            }
             await WaitTrue(second,"getComputedStyle(document.getElementById('analysisHeading')).userSelect!=='none'");
             await WaitTrue(second,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"!document.getElementById('running').hidden && document.getElementById('historyPanel').hidden");
