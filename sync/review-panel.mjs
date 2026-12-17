@@ -1,6 +1,6 @@
 // Evaluation UI only. No provider, credentials, network or live-store writer here.
 // The owner supplies a verified current session and a fresh local archive reader.
-export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null,applyServerVersion=null}){
+export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null,applyServerVersion=null,previewImport=null,applyImport=null}){
  if(!root||typeof getSession!=="function"||typeof readSource!=="function"||typeof savePatch!=="function")throw Error("review adapters required");
  root.innerHTML='<h2>同期の確認（評価用）</h2><p>元の記録は変更しません。同期は任意です。送信と受信の確認は別々に行います。</p><p data-status role="status" aria-live="polite"></p><div data-actions></div><div data-revisions></div>';
  const status=root.querySelector("[data-status]"),actions=root.querySelector("[data-actions]");
@@ -16,7 +16,7 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
  function controls(){
   const s=getSession();if(s!==observed){observed=s;reset();}
   for(const b of Object.values(buttons))b.disabled=disposed||busy||!s;
-  buttons.confirm.disabled=disposed||busy||!s||!review||(review.kind==="revision"&&selected().length===0)||((review.kind==="conflict"||review.kind==="adoption")&&!conflictChoice());
+  buttons.confirm.disabled=disposed||busy||!s||!review||(review.kind==="direct-import"&&!review.added&&!review.predictions)||(review.kind==="revision"&&selected().length===0)||((review.kind==="conflict"||review.kind==="adoption")&&!conflictChoice());
   if(buttons.adoption)buttons.adoption.disabled=disposed||busy||!s||typeof applyServerVersion!=="function";
   if(buttons.recovery)buttons.recovery.disabled=disposed||busy||!s||typeof saveRecovery!=="function";
   for(const input of revisions.querySelectorAll("input"))input.disabled=disposed||busy||!s||input.dataset.unavailable==="true";
@@ -97,9 +97,21 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
   review={kind:"reflection",session:s,confirmation:p.confirmation,initialize};
   msg("受信記録の追加候補 "+p.added+"件・予測 "+p.predictionsAdded+"件・保留 "+p.blocked.length+"件・出力可能 "+p.exportable+"件。確定しても元の計測記録は変更しません。");
  });
+ if(typeof previewImport==="function"&&typeof applyImport==="function")button("direct-import","受信記録をこの端末に追加",async s=>{
+  reset();const patch=await s.exportReflectedPatch();current(s);
+  if(!patch.records.length){msg("追加候補の受信記録はありません。");return;}
+  const p=await previewImport(patch);current(s);
+  review={kind:"direct-import",session:s,patch:JSON.stringify(patch),expected:p.expected,added:p.added,predictions:p.predictions};
+  msg("追加 "+p.added+"件・予測 "+p.predictions+"件・同一 "+p.duplicate+"件・競合（変更しない） "+p.conflicts+"件。確認して確定すると端末に追加します。");
+ });
  button("confirm","確認して確定",async s=>{
   const p=review,choices=selected(),conflict=conflictChoice();reset();if(!p||p.session!==s)throw Error("review required");
-  if(p.kind==="migration"){
+  if(p.kind==="direct-import"){
+   const patch=await s.exportReflectedPatch();current(s);
+   if(JSON.stringify(patch)!==p.patch||typeof applyImport!=="function")throw Error("received archive changed");
+   const result=await applyImport(patch,p.expected,()=>current(s));current(s);
+   msg(result.added+"件、予測 "+result.predictions+"件をこの端末に追加しました。既存記録と計測中のタイマーは変更していません。");
+  }else if(p.kind==="migration"){
    const data=await source(s);const r=await s.confirmMigration(data,p.confirmation);current(s);msg("送信待ち "+r.queued+"件を登録しました。まだ送信していません。");
   }else if(p.kind==="revision"){
    const data=await source(s);const r=await s.confirmRevisions(data,p.confirmation,choices);current(s);msg("訂正 "+r.queued+"件を送信待ちに登録しました。まだ送信していません。");
@@ -113,7 +125,7 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
    const data=await source(s),r=await s.confirmConflict(data,p.confirmation,conflict.recordId,conflict.choice);current(s);
    msg(r.queued?"両版を保全し、端末版を送信待ちに登録しました。まだ送信していません。":"両版を保全し、サーバー版を維持しました。この端末の記録は変更していません。");
   }else{
-   const data=p.initialize?await source(s):undefined;const r=await s.confirmReflection(data,p.confirmation);current(s);msg("受信確認を保存しました。出力可能 "+r.exportable+"件。JSONを保存し、通常の記録取り込みで追加してください。");
+   const data=p.initialize?await source(s):undefined;const r=await s.confirmReflection(data,p.confirmation);current(s);msg("受信確認を保存しました。出力可能 "+r.exportable+"件。"+(typeof previewImport==="function"&&typeof applyImport==="function"?"受信記録をこの端末に追加できます。":"JSONを保存し、通常の記録取り込みで追加してください。"));
   }
  });
  button("cancel","確認を取り消す",async s=>{reset();current(s);msg("確認を取り消しました。");});
