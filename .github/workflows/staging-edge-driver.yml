@@ -1,7 +1,7 @@
 name: Staging Edge driver dependency evaluation
 on:
   pull_request:
-    paths: ['evaluation/supabase/edge-driver/**', '.github/workflows/staging-edge-driver.yml']
+    paths: ['evaluation/supabase/edge-driver/**', 'evaluation/supabase/staging-activation.mjs', 'tests/staging-activation.test.mjs', 'sync/pilot-gateway.mjs', '.github/workflows/staging-edge-driver.yml']
 permissions:
   contents: read
 jobs:
@@ -107,3 +107,13 @@ jobs:
           test "$(git hash-object deno.lock)" = 0c2fc47485d7e10ce3e52128f93e0484974e6f40
           deno check --config deno.json --frozen index.ts
           deno run --config deno.json --frozen --cached-only --allow-env --allow-read smoke.mjs
+      - name: Verify activation gate and build candidate without deployment
+        run: |
+          set -eu
+          node --test tests/staging-activation.test.mjs
+          bundle="$RUNNER_TEMP/tec-activation-candidate"
+          node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle" --activation-candidate
+          cd "$bundle"
+          deno cache --config deno.json --frozen index.ts
+          deno check --config deno.json --frozen index.ts
+          test -s evaluation/supabase/staging-activation.mjs

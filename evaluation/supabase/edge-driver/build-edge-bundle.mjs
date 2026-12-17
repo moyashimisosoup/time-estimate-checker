@@ -4,12 +4,14 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync} from "node:fs";
 import {resolve,dirname,relative} from "node:path";
 import {fileURLToPath} from "node:url";
 const root=fileURLToPath(new URL("../../../",import.meta.url));
-if(process.argv.length!==3)throw Error("supply a new empty output directory");
+const candidate=process.argv.length===4&&process.argv[3]==="--activation-candidate";
+if(process.argv.length!==3&&!candidate)throw Error("supply a new empty output directory, optionally --activation-candidate");
 const out=resolve(process.argv[2]);
 if(out===root||!relative(root,out)||existsSync(out))throw Error("new directory required");
 mkdirSync(out,{recursive:true});
 const write=(path,content)=>{const dest=resolve(out,path);if(relative(out,dest).startsWith(".."))throw Error("path");mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,content);};
 const sources=["sync/pilot-gateway.mjs","sync/web-identity.mjs","sync/archive-wire.mjs","sync/fetch.mjs","sync/archive.mjs","sync/gateway.mjs","sync/protocol.mjs","evaluation/supabase/restricted-query.mjs","evaluation/supabase/edge-route.mjs"];
+if(candidate)sources.push("evaluation/supabase/staging-activation.mjs");
 for(const path of sources){
  const source=readFileSync(resolve(root,path),"utf8");
  for(const m of source.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)){
@@ -30,15 +32,20 @@ import {makeCore} from "./core.mjs";
 import {pilotGateway} from "./sync/pilot-gateway.mjs";
 import {directPoolOptions,restrictedArchiveQuery} from "./evaluation/supabase/restricted-query.mjs";
 import {stagingEdgeRoute} from "./evaluation/supabase/edge-route.mjs";
-export function composeGateway({projectUrl,origin,allowedSubjects,password,ca,providerFetch=globalThis.fetch}){
+export function composeGateway({projectUrl,origin,origins,allowedSubjects,password,ca,providerFetch=globalThis.fetch}){
  const pool=new pg.Pool(directPoolOptions({projectUrl,password,ca}));
  try{
-  const handler=stagingEdgeRoute(pilotGateway({projectUrl,origin,allowedSubjects,query:restrictedArchiveQuery(pool),core:makeCore(),providerFetch}));
+  const handler=stagingEdgeRoute(pilotGateway({projectUrl,origin,origins,allowedSubjects,query:restrictedArchiveQuery(pool),core:makeCore(),providerFetch}));
   return {handler,close:()=>pool.end()};
  }catch{void pool.end();throw Error("staging configuration rejected");}
 }
 `);
-write("index.ts",`// Intentionally disabled. No secret access or DB connection; cannot enable by configuration alone.
+write("index.ts",candidate?`// An explicit owner-only staging activation candidate; defaults to disabled.
+import {composeGateway} from "./gateway.mjs";
+import {stagingActivation} from "./evaluation/supabase/staging-activation.mjs";
+const runtime=stagingActivation((k: string)=>Deno.env.get(k),composeGateway);
+Deno.serve(runtime.handler);
+`:`// Intentionally disabled. No secret access or DB connection; cannot enable by configuration alone.
 import {composeGateway} from "./gateway.mjs";
 if(typeof composeGateway!=="function")throw Error("bundle incomplete");
 Deno.serve(()=>new Response(JSON.stringify({error:"staging_disabled"}),{status:503,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}}));
@@ -53,4 +60,4 @@ try{
  console.log("Bundle composed; disabled routes tested without network or credentials.");
 }finally{await close();}
 `);
-console.log("Disabled Edge bundle generated; not deployed. Uses the committed reviewed Deno lock.");
+console.log((candidate?"Activation-candidate":"Disabled")+" Edge bundle generated; not deployed. Uses the committed reviewed Deno lock.");
