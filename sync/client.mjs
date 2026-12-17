@@ -7,7 +7,7 @@ const exact=(x,ks)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).le
 export function transport({baseUrl,token,fetcher=globalThis.fetch,allowLoopback=false,wireVersion=2}){
   ok([2,3].includes(wireVersion),"invalid wire version");
   const url=new URL(baseUrl);
-  ok(!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==="/"&&(url.protocol==="https:"||allowLoopback&&url.protocol==="http:"&&["127.0.0.1","localhost"].includes(url.hostname)),"unsafe sync URL");
+  ok(!url.username&&!url.password&&!url.search&&!url.hash&&(url.pathname==="/"||wireVersion===3&&url.protocol==="https:"&&/^[a-z0-9-]+\.supabase\.co$/.test(url.hostname)&&!url.port&&url.pathname==="/functions/v1/tec-staging-sync/")&&(url.protocol==="https:"||allowLoopback&&url.protocol==="http:"&&["127.0.0.1","localhost"].includes(url.hostname)),"unsafe sync URL");
   ok(typeof token==="function","token supplier required");
   // A transport instance pins one credential. Recreate it after identity changes.
   let credentialPromise;
