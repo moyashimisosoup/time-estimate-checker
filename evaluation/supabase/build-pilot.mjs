@@ -6,6 +6,18 @@ import {fileURLToPath} from "node:url";
 const here=dirname(fileURLToPath(import.meta.url)),repo=resolve(here,"../.."),out=join(here,"pilot-dist");
 const ok=(x,m)=>{if(!x)throw Error(m);};
 ok(!existsSync(out),"pilot-dist already exists; use a clean checkout");
+const args=process.argv.slice(2);
+ok(args.length===0||args.length===2&&args[0]==="--private-config","invalid pilot build arguments");
+let config=null;
+if(args.length){
+ const raw=readFileSync(resolve(args[1]),"utf8");
+ ok(Buffer.byteLength(raw)<=8192,"pilot configuration too large");
+ config=JSON.parse(raw);
+ ok(config&&Object.keys(config).length===4&&["frontendOrigin","projectUrl","publishableKey","baseUrl"].every(k=>typeof config[k]==="string"),"invalid pilot config");
+ const front=new URL(config.frontendOrigin);
+ ok(front.protocol==="https:"&&front.origin===config.frontendOrigin&&!front.hostname.endsWith(".github.io")&&front.hostname!=="github.io"&&front.hostname!=="localhost","dedicated HTTPS frontend required");
+ ok(/^https:\/\/[a-z0-9-]{1,63}\.supabase\.co$/.test(config.projectUrl)&&/^sb_publishable_[A-Za-z0-9_-]{10,200}$/.test(config.publishableKey)&&config.baseUrl===config.projectUrl+"/functions/v1/tec-staging-sync/","exact provider and publishable key required");
+}
 const pkgDir=join(here,"node_modules/@supabase/supabase-js"),pkg=JSON.parse(readFileSync(join(pkgDir,"package.json"),"utf8"));
 ok(pkg.version==="2.120.0","unexpected SDK version");
 const umd=join(pkgDir,"dist/umd/supabase.js");ok(existsSync(umd),"SDK UMD missing");
@@ -13,7 +25,9 @@ mkdirSync(join(out,"sync"),{recursive:true});mkdirSync(join(out,"vendor"));
 const modules=["account.mjs","archive.mjs","auth-panel.mjs","client.mjs","conflict-review.mjs","migration.mjs","outbox.mjs","protocol.mjs","reflection.mjs","review-panel.mjs","revision-review.mjs","session-fence.mjs","supabase-auth.mjs","web-identity.mjs"];
 for(const m of modules)copyFileSync(join(repo,"sync",m),join(out,"sync",m));
 copyFileSync(umd,join(out,"vendor/supabase.js"));
-for(const m of ["pilot-entry.mjs","pilot-config.mjs"])copyFileSync(join(here,m),join(out,m));
+copyFileSync(join(here,"pilot-entry.mjs"),join(out,"pilot-entry.mjs"));
+writeFileSync(join(out,"pilot-config.mjs"),"export default "+JSON.stringify(config)+";\n");
+writeFileSync(join(out,"pilot-runtime.json"),JSON.stringify(config)+"\n");
 const html=readFileSync(join(repo,"index.html"),"utf8");
 ok(html.includes("</body>"),"HTML closing body missing");
 const patched=html.replace("</body>",'<script src="vendor/supabase.js"></script><script type="module" src="pilot-entry.mjs"></script></body>');
@@ -27,6 +41,6 @@ for(const [path,info] of Object.entries(lock.packages)){
  for(const n of names)notices.push(path+" "+info.version+" / "+n+"\n"+readFileSync(join(dir,n),"utf8"));
 }
 writeFileSync(join(out,"THIRD_PARTY_NOTICES.txt"),notices.join("\n\n"));
-const files=["index.html","pilot-entry.mjs","pilot-config.mjs","vendor/supabase.js","THIRD_PARTY_NOTICES.txt",...modules.map(m=>"sync/"+m)];
+const files=["index.html","pilot-entry.mjs","pilot-config.mjs","pilot-runtime.json","vendor/supabase.js","THIRD_PARTY_NOTICES.txt",...modules.map(m=>"sync/"+m)];
 writeFileSync(join(out,"MANIFEST.json"),JSON.stringify({kind:"tec-isolated-pilot",sdk:pkg.version,files:Object.fromEntries(files.map(f=>[f,createHash("sha256").update(readFileSync(join(out,f))).digest("hex")]))},null,2)+"\n");
-console.log("Built disabled-by-default pilot frontend with local SDK and notices.");
+console.log(config===null?"Built disabled-by-default pilot frontend with local SDK and notices.":"Built an explicitly configured private pilot. Do not publish this artifact or configuration.");

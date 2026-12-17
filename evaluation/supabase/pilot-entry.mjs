@@ -6,7 +6,7 @@ import {supabaseAuthAdapter} from "./sync/supabase-auth.mjs";
 import {mountAuthPanel} from "./sync/auth-panel.mjs";
 import {mountSyncReview} from "./sync/review-panel.mjs";
 async function start(){
- if(config===null)return;
+ if(config===null||window.tecDesktopDual===true&&window.tecDesktopRole!=="analysis")return;
  const origin=new URL(config.frontendOrigin);
  if(origin.protocol!=="https:"||origin.origin!==config.frontendOrigin||origin.origin!==location.origin||origin.hostname.endsWith(".github.io")||origin.hostname==="github.io"||origin.hostname==="localhost"||window.top!==window)throw Error("dedicated pilot origin required");
  if(typeof window.supabase?.createClient!=="function"||typeof window.connectLiveAuth!=="function"||typeof window.makeCore!=="function")throw Error("pilot bundle missing");

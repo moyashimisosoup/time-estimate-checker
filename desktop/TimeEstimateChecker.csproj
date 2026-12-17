@@ -16,8 +16,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <EmbeddedResource Include="app.ico" LogicalName="TimeEstimateChecker.AppIcon" />
-    <Content Include="../index.html" Link="assets/index.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Condition="'$(TecCloudPilotAssets)' == ''" Include="../index.html" Link="assets/index.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Condition="'$(TecCloudPilotAssets)' != ''" Include="$(TecCloudPilotAssets)/**/*" Link="assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
+  <Target Name="CheckTecCloudPilotAssets" BeforeTargets="PrepareForBuild" Condition="'$(TecCloudPilotAssets)' != ''">
+    <Error Condition="!Exists('$(TecCloudPilotAssets)/index.html') Or !Exists('$(TecCloudPilotAssets)/pilot-runtime.json') Or !Exists('$(TecCloudPilotAssets)/MANIFEST.json')" Text="Explicit pilot asset bundle is incomplete." />
+  </Target>
   <!-- WinForms-only host: exclude unused WPF reference, not its warning. -->
   <Target Name="TecExcludeUnusedWpf" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UseWindowsForms)' == 'true' And '$(UseWPF)' != 'true'">
     <ItemGroup>

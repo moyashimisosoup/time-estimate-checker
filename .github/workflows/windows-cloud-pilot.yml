@@ -1,0 +1,49 @@
+name: Windows disabled cloud-pilot package evaluation
+on:
+  pull_request:
+    paths: ['desktop/CloudPilotPolicy.cs','desktop/Program.cs','desktop/TimeEstimateChecker.csproj','evaluation/supabase/build-pilot.mjs','evaluation/supabase/pilot-entry.mjs','.github/workflows/windows-cloud-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  disabled-pilot:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build normally disabled local SDK bundle
+        working-directory: evaluation/supabase
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'SDK install failed' }
+          node build-pilot.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Pilot build failed' }
+          if ((Get-Content pilot-dist/pilot-runtime.json -Raw).Trim() -ne 'null') { throw 'Default config enabled' }
+      - name: Publish explicitly isolated disabled Windows pilot
+        shell: pwsh
+        run: |
+          $bundle=Resolve-Path evaluation/supabase/pilot-dist
+          $target=Join-Path $env:RUNNER_TEMP 'tec-disabled-pilot'
+          dotnet publish desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -o $target "-p:TecCloudPilotAssets=$bundle"
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          $assets=Join-Path $target assets
+          $manifest=Get-Content "$assets/MANIFEST.json" -Raw | ConvertFrom-Json
+          foreach ($field in $manifest.files.PSObject.Properties) {
+            $digest=(Get-FileHash (Join-Path $assets $field.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($digest -ne $field.Value) { throw "Asset mismatch: $($field.Name)" }
+          }
+          if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Unexpected configuration' }
+      - name: Actual WebView2 smoke with local SDK and disabled authentication
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:RUNNER_TEMP 'tec-disabled-pilot/TimeEstimateChecker.exe'
+          $p=Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -PassThru -Wait -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "WebView2 pilot smoke failed $($p.ExitCode)" }
