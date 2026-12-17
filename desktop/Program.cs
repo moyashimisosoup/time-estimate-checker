@@ -370,8 +370,12 @@ internal sealed class TimerWindow : RoundedWindow
         core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
         core.DownloadStarting+=(_,e)=>SaveLocalExport(core,e);
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+        var cloud=CloudPilotPolicy.Read(assets);
         core.WebResourceRequested+=(_,e)=>{
             if(IsPage(e.Request.Uri)||e.Request.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal))return;
+            if(cloud.AllowsLocal(e.Request.Uri,e.Request.Method))return;
+            bool fetchContext=e.ResourceContext is CoreWebView2WebResourceContext.XmlHttpRequest or CoreWebView2WebResourceContext.Fetch;
+            if(cloud.AllowsApi(e.Request.Uri,e.Request.Method,role,fetchContext))return;
             e.Response=env.CreateWebResourceResponse(null,403,"Blocked","");
         };
         core.WebMessageReceived+=(_,e)=>{
@@ -637,6 +641,7 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
+            CloudPilotPolicy.VerifyFixtures();
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
