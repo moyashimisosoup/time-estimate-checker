@@ -717,7 +717,7 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
             await WaitTrue(core,"motionPhase==='running' && motionMode==='normal'");
             await WaitTrue(core,"(()=>{const raw=localStorage.getItem(key),before=layoutGenerationSeen;const stale=decodeLayoutMessage('layout:micro:'+(before+1)+':setup',before,layoutPhaseSent);const fresh=decodeLayoutMessage('layout:normal:'+(before+1)+':running',before,layoutPhaseSent);return stale===null&&fresh?.mode==='normal'&&localStorage.getItem(key)===raw;})()");
-            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan[3].delay<plan[4].delay&&phaseMotionPlan('running','running','micro').length===0;})()");
+            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan.every((x,i)=>x.duration>=650&&(i===0||x.delay-plan[i-1].delay>=100))&&Math.max(...plan.map(x=>x.delay+x.duration))>=1100&&Math.max(...plan.map(x=>x.delay+x.duration))<=1500&&phaseMotionPlan('running','running','micro').length===0;})()");
             await WaitTrue(core,"phaseAnimations.length===0 && getComputedStyle(document.getElementById('clock')).transform==='none'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");

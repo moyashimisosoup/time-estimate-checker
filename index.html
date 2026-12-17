@@ -918,19 +918,19 @@ function captureMotionOrigin(){
 function phaseMotionPlan(prior,phase,mode){
  if(prior===phase||!prior)return [];
  if(phase==="running"&&prior==="setup")return [
-  {id:"clock",x:mode==="micro"?-12:-24,y:0,delay:0,duration:250},
-  {id:"timerLabel",x:0,y:-5,delay:15,duration:210},
-  {id:"bar",x:-8,y:0,delay:40,duration:210},
-  {id:"pause",x:-10,y:0,delay:55,duration:230},
-  {id:"finish",x:0,y:-9,delay:90,duration:230}];
+  {id:"clock",x:mode==="micro"?-12:-24,y:0,delay:0,duration:800},
+  {id:"timerLabel",x:0,y:-5,delay:110,duration:680},
+  {id:"bar",x:-8,y:0,delay:220,duration:720},
+  {id:"pause",x:-10,y:0,delay:340,duration:760},
+  {id:"finish",x:0,y:-9,delay:460,duration:760}];
  if(phase==="result")return [
-  {selector:"#result .result-hero",x:0,y:-8,delay:0,duration:220},
-  {selector:"#result .time-budget",x:-8,y:0,delay:30,duration:210},
-  {id:"again",x:-10,y:0,delay:70,duration:210}];
+  {selector:"#result .result-hero",x:0,y:-8,delay:0,duration:760},
+  {selector:"#result .time-budget",x:-8,y:0,delay:160,duration:720},
+  {id:"again",x:-10,y:0,delay:330,duration:720}];
  if(phase==="setup")return [
-  {id:"title",x:0,y:-7,delay:0,duration:200},
-  {id:"directRow",x:-10,y:0,delay:30,duration:210},
-  {selector:'#form button[type="submit"]',x:0,y:-8,delay:65,duration:210}];
+  {id:"title",x:0,y:-7,delay:0,duration:700},
+  {id:"directRow",x:-10,y:0,delay:160,duration:720},
+  {selector:'#form button[type="submit"]',x:0,y:-8,delay:320,duration:720}];
  return [];
 }
 function playPhaseMotion(phase,mode){
@@ -955,8 +955,8 @@ function playPhaseMotion(phase,mode){
     x=Math.abs(dx)>3?Math.max(-limit,Math.min(limit,dx)):x;
     y=Math.max(-12,Math.min(12,dy));
    }
-   const a=el.animate([{opacity:.45,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"none"}],
-    {duration:item.duration,delay:item.delay,easing:"cubic-bezier(.22,.72,.24,1)",fill:"backwards"});
+   const a=el.animate([{opacity:.58,transform:"translate("+x+"px,"+y+"px)"},{opacity:1,transform:"none"}],
+    {duration:item.duration,delay:item.delay,easing:"cubic-bezier(.34,.08,.25,1)",fill:"backwards"});
    phaseAnimations.push(a);a.onfinish=()=>{phaseAnimations=phaseAnimations.filter(v=>v!==a);};
   }
  }));
