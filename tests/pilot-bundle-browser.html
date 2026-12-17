@@ -26,8 +26,10 @@ try{
   throw Error("unexpected endpoint");
  }
  const store=archiveReferenceStore(core),handler=archiveFetch({core,archiveStore:store,verifyIdentity:async t=>t===token?{subject:A}:null});
+ const {stagingEdgeRoute}=await import("../evaluation/supabase/edge-route.mjs"),route=stagingEdgeRoute(handler),base=url+"/functions/v1/tec-staging-sync/";
+ const apiFetch=(u,i)=>{apiCalls++;const target=new URL(u);check(target.origin===url&&/^\/functions\/v1\/tec-staging-sync\/v3\/(push|pull)$/.test(target.pathname),"exact hosted function path");target.pathname=target.pathname.replace("/functions/v1","");return route(new Request(target,i));};
  const db=await openOutbox(indexedDB,"pilot-browser-"+crypto.randomUUID());
- const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:(u,i)=>{apiCalls++;return handler(new Request(u,i));},now});
+ const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch,now});
  $("title").value="synthetic";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
  const before=localStorage.getItem(key);$("historyToggle").click();$("deviceTransfer").open=true;
  // Test-only injection of intercepted HTTP, not the production bootstrap.
@@ -43,6 +45,29 @@ try{
  b("logout").click();await wait(()=>!q("[data-email]").hidden&&!b("request").disabled,"logout");
  check(auth.current()===null&&$("liveSyncReview").hidden&&calls.includes("/auth/v1/logout"),"logged out");
  await panel.dispose();db.close();localStorage.removeItem(key);
+ // A second independent outbox and fresh timer document, with the same synthetic account.
+ const secondLoaded=new Promise(r=>frame.onload=r);frame.src=root+"index.html?second-device";await secondLoaded;
+ const w2=frame.contentWindow,d2=w2.document,z=id=>d2.getElementById(id);
+ const db2=await openOutbox(indexedDB,"pilot-second-"+crypto.randomUUID());
+ const auth2=supabaseAuthAdapter({createClient:w2.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db2,archiveAdapter:archiveAdapter(w2.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch,now});
+ z("title").value="second-device running";z("form").requestSubmit();await w2.writerIdle();
+ const activeBefore=JSON.parse(localStorage.getItem(key)).active;check(activeBefore?.title==="second-device running","second active timer");
+ z("historyToggle").click();z("deviceTransfer").open=true;
+ const panel2=w2.connectLiveAuth(mountAuthPanel,mountSyncReview,auth2),q2=s=>z("liveAuthPanel").querySelector(s),b2=k=>q2('[data-auth="'+k+'"]'),r2=k=>z("liveSyncReview").querySelector('[data-action="'+k+'"]');
+ q2("[data-address]").value=email;b2("request").click();await wait(()=>!q2("[data-code]").hidden&&!b2("verify").disabled,"second code");
+ q2("[data-token]").value="123456";b2("verify").click();await wait(()=>r2("sync")&&!r2("sync").disabled,"second login");
+ r2("sync").click();await wait(()=>!r2("sync").disabled,"second receive");
+ check(JSON.parse(localStorage.getItem(key)).records.length===0,"sync does not write live records");
+ r2("reflection").click();await wait(()=>!r2("confirm").disabled,"reflection preview");r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"reflection confirmation");
+ r2("direct-import").click();await wait(()=>!r2("confirm").disabled,"direct preview");
+ check(JSON.parse(localStorage.getItem(key)).records.length===0,"preview no write");
+ r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"direct import complete");
+ const after=JSON.parse(localStorage.getItem(key)),sent=JSON.parse(before).records[0];
+ check(after.records.length===1&&JSON.stringify(after.records[0])===JSON.stringify(sent),"direct received record");
+ check(JSON.stringify(after.active)===JSON.stringify(activeBefore),"active unchanged");
+ r2("direct-import").click();await wait(()=>!r2("direct-import").disabled,"duplicate preview");
+ check(r2("confirm").disabled&&JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate no mutation");
+ await panel2.dispose();db2.close();localStorage.removeItem(key);
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>
