@@ -1479,6 +1479,31 @@ async function applyReviewedServerVersion(item,expected,assertCurrent){
  });
  await writerIdle();if(!applied)throw Error("反映できませんでした。再確認してください。");
 }
+// Explicit received cloud data preview and additive commit; no change to active timer or work-set sidecar.
+function previewLiveReceivedPatch(payload){
+ if(!coordinatedWriter||!payload||payload.active!==null||!Array.isArray(payload.records)||!Array.isArray(payload.predictionTrials))throw Error("受信記録の形式を確認してください。");
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>10*1024*1024)throw Error("受信記録が10MBを超えています。");
+ const source=readLiveSyncSource(),plan=restorePlan(payload,readTrials());
+ if(source.records.length+plan.add.length>10000||source.predictionTrials.length+plan.trialAdd.length>10000)throw Error("記録の上限を超えます。");
+ return {expected:JSON.stringify(source),added:plan.add.length,predictions:plan.trialAdd.length,duplicate:plan.duplicate,conflicts:plan.conflict+plan.trialConflict};
+}
+async function applyLiveReceivedPatch(payload,expected,assertCurrent){
+ if(!coordinatedWriter||writerBusy||typeof assertCurrent!=="function")throw Error("保存処理中です。もう一度確認してください。");
+ let result=null;
+ withWriter(()=>{
+  assertCurrent();
+  const preview=previewLiveReceivedPatch(payload);
+  if(preview.expected!==expected)throw Error("端末の記録が変わりました。新しく比較してください。");
+  const source=readLiveSyncSource(),plan=restorePlan(payload,readTrials());
+  assertCurrent();
+  if(!plan.add.length&&!plan.trialAdd.length){result={added:0,predictions:0};return;}
+  const next={...state,records:[...state.records,...plan.add],predictionTrials:[...source.predictionTrials,...plan.trialAdd]};
+  if(!save(next))throw Error("保存できませんでした。");
+  result={added:plan.add.length,predictions:plan.trialAdd.length};renderHistory();
+ });
+ await writerIdle();if(!result)throw Error("保存できませんでした。再確認してください。");
+ return result;
+}
 function portableArchive(){
  const source=readLiveSyncSource(),records=new Map(source.records.map(r=>[r.id,r]));
  const trials=source.predictionTrials.filter(t=>{const r=records.get(t.recordId);return r&&r.startAt===t.at&&r.initialEstimateMs===t.estimateMs;});
@@ -1507,7 +1532,7 @@ function connectLiveSyncReview(mount,getSession){
  if(liveReview)throw Error("同期画面は接続済みです。");
  root.hidden=false;
  try{
-  const panel=mount(root,{getSession,readSource:readLiveSyncSource,applyServerVersion:applyReviewedServerVersion,savePatch:text=>{
+  const panel=mount(root,{getSession,readSource:readLiveSyncSource,applyServerVersion:applyReviewedServerVersion,previewImport:previewLiveReceivedPatch,applyImport:applyLiveReceivedPatch,savePatch:text=>{
    const payload=JSON.parse(text);
    C.archivePlan(payload,{schema_version:1,active:null,records:[]},[]);
    if(new TextEncoder().encode(text).length>10*1024*1024)throw Error("取り込み上限を超えています。");
