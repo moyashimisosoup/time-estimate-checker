@@ -43,7 +43,7 @@ export function composeGateway({projectUrl,origin,origins,allowedSubjects,passwo
 write("index.ts",candidate?`// An explicit owner-only staging activation candidate; defaults to disabled.
 import {composeGateway} from "./gateway.mjs";
 import {stagingActivation} from "./evaluation/supabase/staging-activation.mjs";
-const runtime=stagingActivation(k=>Deno.env.get(k),composeGateway);
+const runtime=stagingActivation((k: string)=>Deno.env.get(k),composeGateway);
 Deno.serve(runtime.handler);
 `:`// Intentionally disabled. No secret access or DB connection; cannot enable by configuration alone.
 import {composeGateway} from "./gateway.mjs";
