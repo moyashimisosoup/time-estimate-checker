@@ -5,15 +5,33 @@ import {browserSessionFence} from "./sync/session-fence.mjs";
 import {supabaseAuthAdapter} from "./sync/supabase-auth.mjs";
 import {mountAuthPanel} from "./sync/auth-panel.mjs";
 import {mountSyncReview} from "./sync/review-panel.mjs";
+import {isOwnerFixture} from "./sync/owner-pilot-fixture.mjs";
+const ownerOrigin="https://time-estimate-checker-owner-pilot.local";
+export function ownerFixtureFetch(baseUrl,fetcher=globalThis.fetch){
+ return async(url,init)=>{
+  const endpoint=new URL(url).href,body=JSON.parse(init.body);
+  if(init.method!=="POST")throw Error("owner pilot method rejected");
+  if(endpoint===baseUrl+"v3/push"){
+   if(body?.protocol!==3||body.baseRevision!==0||body.recordId!==body.record?.id||!isOwnerFixture(body.record))throw Error("only exact synthetic create may be sent");
+  }else if(endpoint===baseUrl+"v3/pull"){
+   if(![0,1].includes(body?.cursor))throw Error("owner pilot cursor rejected");
+  }else throw Error("owner pilot endpoint rejected");
+  return fetcher(url,init);
+ };
+}
 async function start(){
  if(config===null||window.tecDesktopDual===true&&window.tecDesktopRole!=="analysis")return;
  const origin=new URL(config.frontendOrigin);
  if(origin.protocol!=="https:"||origin.origin!==config.frontendOrigin||origin.origin!==location.origin||origin.hostname.endsWith(".github.io")||origin.hostname==="github.io"||origin.hostname==="localhost"||window.top!==window)throw Error("dedicated pilot origin required");
  if(typeof window.supabase?.createClient!=="function"||typeof window.connectLiveAuth!=="function"||typeof window.makeCore!=="function")throw Error("pilot bundle missing");
- const db=await openOutbox(indexedDB,"tec-pilot-v3");
+ const owner=config.frontendOrigin===ownerOrigin;
+ if(owner&&(!window.tecDesktopDual||window.tecDesktopRole!=="analysis"))throw Error("owner pilot requires isolated Windows analysis");
+ const db=await openOutbox(indexedDB,owner?"tec-owner-pilot-v1":"tec-pilot-v3");
  try{
-  const auth=supabaseAuthAdapter({createClient:window.supabase.createClient,projectUrl:config.projectUrl,publishableKey:config.publishableKey,baseUrl:config.baseUrl,outbox:db,archiveAdapter:archiveAdapter(window.makeCore()),sessionFence:browserSessionFence({storage:localStorage,eventTarget:window})});
-  const panel=window.connectLiveAuth(mountAuthPanel,mountSyncReview,auth);
+  const adapter=archiveAdapter(window.makeCore());
+ const restricted=owner?{...adapter,validate(unit){if(!isOwnerFixture(unit))throw Error("synthetic fixture required");adapter.validate(unit);}}:adapter;
+ const auth=supabaseAuthAdapter({createClient:window.supabase.createClient,projectUrl:config.projectUrl,publishableKey:config.publishableKey,baseUrl:config.baseUrl,outbox:db,archiveAdapter:restricted,...(owner?{apiFetch:ownerFixtureFetch(config.baseUrl)}:{}),sessionFence:browserSessionFence({storage:localStorage,eventTarget:window})});
+  const panel=window.connectLiveAuth(mountAuthPanel,owner?(root,opts)=>mountSyncReview(root,{...opts,ownerFixtureOnly:true}):mountSyncReview,auth);
   window.addEventListener("storage",()=>panel.invalidate());
  }catch(e){db.close();throw e;}
 }
