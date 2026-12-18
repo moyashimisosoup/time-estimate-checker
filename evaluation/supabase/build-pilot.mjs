@@ -34,7 +34,11 @@ writeFileSync(join(out,"pilot-config.mjs"),"export default "+JSON.stringify(conf
 writeFileSync(join(out,"pilot-runtime.json"),JSON.stringify(config)+"\n");
 const html=readFileSync(join(repo,"index.html"),"utf8");
 ok(html.includes("</body>"),"HTML closing body missing");
-const patched=html.replace("</body>",'<script src="vendor/supabase.js"></script><script type="module" src="pilot-entry.mjs"></script></body>');
+// Bind the desktop-only UI contract to the separate native origin in this bundle only.
+const oldDesktop='location.origin==="https://time-estimate-checker.local"';
+if(owner)ok(html.split(oldDesktop).length===2,"desktop origin boundary changed");
+const page=owner?html.replace(oldDesktop,'location.origin==="https://time-estimate-checker-owner-pilot.local"'):html;
+const patched=page.replace("</body>",'<script src="vendor/supabase.js"></script><script type="module" src="pilot-entry.mjs"></script></body>');
 writeFileSync(join(out,"index.html"),patched);
 // Preserve the license files supplied by each locked dependency. No public deployment.
 const lock=JSON.parse(readFileSync(join(here,"package-lock.json"),"utf8")),notices=[];
