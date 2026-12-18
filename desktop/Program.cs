@@ -166,7 +166,7 @@ internal sealed class TimerWindow : RoundedWindow
     }
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, string smokeMode) : base(OwnerPilotMode.Enabled?OwnerPilotMode.Title:"時間チェッカー")
+    public TimerWindow(string root, string smokeMode) : base(OwnerPilotMode.Enabled?"本人同期試験":"時間チェッカー")
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
