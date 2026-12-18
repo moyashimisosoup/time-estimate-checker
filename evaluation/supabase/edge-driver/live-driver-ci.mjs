@@ -50,6 +50,7 @@ try{
  assert.deepEqual(await pilot.pull(other,0,8),{changes:[],cursor:0,hasMore:false});
  // A non-pilot scope cannot be pulled or modified through this guarded store.
  await assert.rejects(pilot.pull(a,0,8),/scope rejected/);
+ await assert.rejects(pilot.pull(a,1,8),/scope rejected/);
  await assert.rejects(pilot.push(a,pA),/scope rejected/);
  assert.equal((await store.pull(a,0,8)).changes.length,1);
  console.log("Owner fixture: actual DB replay, two-device conflict, no overwrite, unrelated scope denial passed");
