@@ -10,10 +10,11 @@ async function validEntry(e){
 export function ownerFixtureStore(store){
  async function pull(id,cursor,limit){
   need(cursor===0||cursor===1);
-  const p=await store.pull(id,cursor,Math.min(limit,8));
-  need(p&&Array.isArray(p.changes)&&p.changes.length<=1&&p.cursor===cursor+p.changes.length&&p.hasMore===false);
+  // Always verify the complete one-record scope, even on a repeat pull from cursor 1.
+  const p=await store.pull(id,0,8);
+  need(p&&Array.isArray(p.changes)&&p.changes.length<=1&&p.cursor===p.changes.length&&p.hasMore===false&&cursor<=p.cursor);
   if(p.changes.length)await validEntry(p.changes[0]);
-  return p;
+  return cursor===0?p:{changes:[],cursor:1,hasMore:false};
  }
  async function push(id,op){
   need(op?.baseRevision===0&&op.recordId===op.record?.id&&isOwnerFixture(op.record));
