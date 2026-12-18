@@ -7,13 +7,13 @@ namespace TimeEstimateChecker;
 // can enable only the exact Supabase authentication and archive endpoints.
 internal sealed class CloudPilotPolicy
 {
-    internal const string LocalOrigin = "https://time-estimate-checker.local";
+    internal const string LocalOrigin = OwnerPilotMode.LocalOrigin;
     private readonly string? project;
     private readonly bool assets;
     private CloudPilotPolicy(bool assets, string? project) { this.assets=assets; this.project=project; }
     private static readonly HashSet<string> LocalFiles=new(StringComparer.Ordinal){
         "vendor/supabase.js","pilot-entry.mjs","pilot-config.mjs",
-        "sync/account.mjs","sync/archive.mjs","sync/auth-panel.mjs","sync/client.mjs",
+        "sync/account.mjs","sync/archive.mjs","sync/auth-panel.mjs","sync/client.mjs","sync/owner-pilot-fixture.mjs",
         "sync/conflict-review.mjs","sync/migration.mjs","sync/outbox.mjs","sync/protocol.mjs",
         "sync/reflection.mjs","sync/review-panel.mjs","sync/revision-review.mjs",
         "sync/session-fence.mjs","sync/supabase-auth.mjs","sync/web-identity.mjs"

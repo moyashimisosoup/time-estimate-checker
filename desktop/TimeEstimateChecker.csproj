@@ -13,6 +13,13 @@
     <SelfContained>true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TecOwnerPilot)' == 'true'">
+    <AssemblyName>TimeEstimateCheckerOwnerPilot</AssemblyName>
+    <DefineConstants>$(DefineConstants);TEC_OWNER_PILOT</DefineConstants>
+  </PropertyGroup>
+  <Target Name="CheckOwnerPilotAssets" BeforeTargets="PrepareForBuild" Condition="'$(TecOwnerPilot)' == 'true' And ('$(TecCloudPilotAssets)' == '' Or !Exists('$(TecCloudPilotAssets)/owner-pilot-marker.json'))">
+    <Error Text="Owner-pilot build requires explicit isolated assets." />
+  </Target>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <EmbeddedResource Include="app.ico" LogicalName="TimeEstimateChecker.AppIcon" />

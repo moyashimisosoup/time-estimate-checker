@@ -1,0 +1,89 @@
+name: Owner-only two-device synthetic Windows pilot
+on:
+  pull_request:
+    paths: ['desktop/**','sync/owner-pilot-fixture.mjs','sync/review-panel.mjs','evaluation/supabase/**','tests/pilot-bundle-browser.html','docs/OWNER_TWO_DEVICE_PILOT.md','.github/workflows/windows-owner-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  owner-pilot:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build disabled owner fixture assets
+        working-directory: evaluation/supabase
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'SDK install failed' }
+          node build-pilot.mjs --owner-fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Pilot build failed' }
+      - name: Publish separate executable without installer or update channel
+        shell: pwsh
+        run: |
+          $bundle=Resolve-Path evaluation/supabase/pilot-dist
+          $target=Join-Path $env:RUNNER_TEMP 'tec-owner-two-device'
+          dotnet publish desktop/TimeEstimateChecker.csproj -c Release -r win-x64 --self-contained true -o $target "-p:TecCloudPilotAssets=$bundle" -p:TecOwnerPilot=true
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          if (!(Test-Path "$target/TimeEstimateCheckerOwnerPilot.exe") -or (Test-Path "$target/TimeEstimateChecker.exe")) { throw 'Wrong binary identity' }
+          Copy-Item evaluation/supabase/Configure-OwnerPilot.ps1 $target
+          Copy-Item docs/OWNER_TWO_DEVICE_PILOT.md $target
+          $assets=Join-Path $target assets
+          $manifest=Get-Content "$assets/MANIFEST.json" -Raw | ConvertFrom-Json
+          if($manifest.kind -ne 'tec-owner-two-device-v1'){throw 'Wrong manifest kind'}
+          foreach ($field in $manifest.files.PSObject.Properties) {
+            $digest=(Get-FileHash (Join-Path $assets $field.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($digest -ne $field.Value) { throw "Asset mismatch: $($field.Name)" }
+          }
+          if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Unexpected configuration' }
+      - name: Local config round trip only (never run configured fake endpoint)
+        shell: pwsh
+        run: |
+          $target=Join-Path $env:RUNNER_TEMP 'tec-owner-two-device'
+          $assets=Join-Path $target assets
+          $cfg=Join-Path $target 'Configure-OwnerPilot.ps1'
+          & $cfg -ProjectUrl 'https://synthetic.supabase.co' -PublishableKey 'sb_publishable_synthetic_only'
+          $p=Get-Content "$assets/pilot-runtime.json" -Raw | ConvertFrom-Json
+          if($p.frontendOrigin -ne 'https://time-estimate-checker-owner-pilot.local'){throw 'Wrong owner origin'}
+          & $cfg -Disable
+          if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Disable failed' }
+          foreach($file in @('pilot-runtime.json','pilot-config.mjs','MANIFEST.json')) {
+            Copy-Item "evaluation/supabase/pilot-dist/$file" "$assets/$file" -Force
+          }
+      - name: Real dual WebView2 smoke (disabled, temp profile, local SDK)
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:RUNNER_TEMP 'tec-owner-two-device/TimeEstimateCheckerOwnerPilot.exe'
+          $p=Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -PassThru -Wait -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Isolated pilot smoke failed $($p.ExitCode)" }
+      - name: Verify disabled state, package checksum
+        shell: pwsh
+        run: |
+          $target=Join-Path $env:RUNNER_TEMP 'tec-owner-two-device'
+          $assets=Join-Path $target assets
+          $manifest=Get-Content "$assets/MANIFEST.json" -Raw | ConvertFrom-Json
+          foreach ($f in $manifest.files.PSObject.Properties) {
+            if((Get-FileHash (Join-Path $assets $f.Name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $f.Value){throw 'Hash mismatch'}
+          }
+          if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Not disabled' }
+          $zip=Join-Path $env:RUNNER_TEMP 'TEC-OwnerPilot-2Device-disabled.zip'
+          Compress-Archive -Path "$target/*" -DestinationPath $zip -CompressionLevel Optimal
+          $hash=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  TEC-OwnerPilot-2Device-disabled.zip" | Set-Content -Path "$zip.sha256" -Encoding ascii
+          Write-Host "ZIP SHA256 $hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TEC-OwnerPilot-2Device-disabled
+          path: |
+            ${{ runner.temp }}/TEC-OwnerPilot-2Device-disabled.zip
+            ${{ runner.temp }}/TEC-OwnerPilot-2Device-disabled.zip.sha256
+          retention-days: 7
+          if-no-files-found: error
