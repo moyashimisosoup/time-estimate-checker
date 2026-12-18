@@ -34,18 +34,24 @@ $old=@{}; foreach($p in $paths){$old[$p]=[IO.File]::ReadAllBytes($p)}
 $utf8=[Text.UTF8Encoding]::new($false)
 function WritePlain($path,$content){
  $tmp=$path+'.tmp-'+[Guid]::NewGuid().ToString('N')
- try{[IO.File]::WriteAllText($tmp,$content,$utf8);[IO.File]::Replace($tmp,$path,$null)}
- finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
+ $backup=$tmp+'.previous'
+ try{[IO.File]::WriteAllText($tmp,$content,$utf8);[IO.File]::Replace($tmp,$path,$backup)}
+ finally{foreach($transient in @($tmp,$backup)){if(Test-Path -LiteralPath $transient){Remove-Item -LiteralPath $transient -Force}}}
 }
+$stage='config-module'
 try{
  WritePlain $paths[0] ('export default '+$json+";"+[Environment]::NewLine)
+ $stage='runtime-json'
  WritePlain $paths[1] ($json+[Environment]::NewLine)
+ $stage='manifest-digests'
  foreach($name in @('pilot-config.mjs','pilot-runtime.json')){
   $manifest.files.PSObject.Properties[$name].Value=(Get-FileHash -LiteralPath (Join-Path $assets $name) -Algorithm SHA256).Hash.ToLowerInvariant()
  }
+ $stage='manifest-write'
  WritePlain $manifestPath (($manifest | ConvertTo-Json -Depth 10)+[Environment]::NewLine)
 }catch{
+ $kind=$_.Exception.GetType().Name
  foreach($p in $paths){[IO.File]::WriteAllBytes($p,$old[$p])}
- throw 'Configuration failed. Original bytes restored; verify before running.'
+ throw "Configuration failed at ${stage} (${kind}). Original bytes restored; verify before running."
 }
 if($Disable){Write-Host 'Owner pilot disabled locally. Server unchanged.'}else{Write-Host 'Owner pilot configured locally. Server unchanged. Do not distribute this copy.'}
