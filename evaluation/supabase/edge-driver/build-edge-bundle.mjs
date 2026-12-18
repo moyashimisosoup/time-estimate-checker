@@ -10,7 +10,7 @@ const out=resolve(process.argv[2]);
 if(out===root||!relative(root,out)||existsSync(out))throw Error("new directory required");
 mkdirSync(out,{recursive:true});
 const write=(path,content)=>{const dest=resolve(out,path);if(relative(out,dest).startsWith(".."))throw Error("path");mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,content);};
-const sources=["sync/pilot-gateway.mjs","sync/web-identity.mjs","sync/archive-wire.mjs","sync/fetch.mjs","sync/archive.mjs","sync/gateway.mjs","sync/protocol.mjs","evaluation/supabase/restricted-query.mjs","evaluation/supabase/edge-route.mjs"];
+const sources=["sync/pilot-gateway.mjs","sync/owner-pilot-store.mjs","sync/owner-pilot-fixture.mjs","sync/web-identity.mjs","sync/archive-wire.mjs","sync/fetch.mjs","sync/archive.mjs","sync/gateway.mjs","sync/protocol.mjs","evaluation/supabase/restricted-query.mjs","evaluation/supabase/edge-route.mjs"];
 if(candidate)sources.push("evaluation/supabase/staging-activation.mjs");
 for(const path of sources){
  const source=readFileSync(resolve(root,path),"utf8");
@@ -32,10 +32,10 @@ import {makeCore} from "./core.mjs";
 import {pilotGateway} from "./sync/pilot-gateway.mjs";
 import {directPoolOptions,restrictedArchiveQuery} from "./evaluation/supabase/restricted-query.mjs";
 import {stagingEdgeRoute} from "./evaluation/supabase/edge-route.mjs";
-export function composeGateway({projectUrl,origin,origins,allowedSubjects,password,ca,providerFetch=globalThis.fetch}){
+export function composeGateway({projectUrl,origin,origins,allowedSubjects,password,ca,ownerFixtureOnly=false,providerFetch=globalThis.fetch}){
  const pool=new pg.Pool(directPoolOptions({projectUrl,password,ca}));
  try{
-  const handler=stagingEdgeRoute(pilotGateway({projectUrl,origin,origins,allowedSubjects,query:restrictedArchiveQuery(pool),core:makeCore(),providerFetch}));
+  const handler=stagingEdgeRoute(pilotGateway({projectUrl,origin,origins,allowedSubjects,ownerFixtureOnly,query:restrictedArchiveQuery(pool),core:makeCore(),providerFetch}));
   return {handler,close:()=>pool.end()};
  }catch{void pool.end();throw Error("staging configuration rejected");}
 }
