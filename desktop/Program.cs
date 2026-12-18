@@ -44,9 +44,9 @@ internal static class Program
                     || !Directory.Exists(expected) || (File.GetAttributes(expected) & FileAttributes.ReparsePoint) != 0) return 2;
             }
             root = smoke ? Path.Combine(Path.GetTempPath(), "TimeEstimateChecker-smoke-" + Guid.NewGuid().ToString("N"))
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimeEstimateChecker", "data");
+                : OwnerPilotMode.DataRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         }
-        using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : ""), out bool first);
+        using var mutex = new Mutex(true, OwnerPilotMode.MutexName(sid,smoke), out bool first);
         if (!first)
         {
             if (!smoke) MessageBox.Show("すでに起動しています。", "時間の見積もりの甘さチェッカー");
@@ -54,7 +54,7 @@ internal static class Program
         }
         try
         {
-            Directory.CreateDirectory(root);
+            if(OwnerPilotMode.Enabled)DesktopArchive.SafeDirectory(root);else Directory.CreateDirectory(root);
             int result;
             using (var form = new TimerWindow(root, mode))
             {
@@ -112,7 +112,7 @@ internal static class Program
 
 internal sealed class TimerWindow : RoundedWindow
 {
-    private const string Origin = "https://time-estimate-checker.local/";
+    private const string Origin = OwnerPilotMode.LocalOrigin + "/";
     private const string Page = Origin + "index.html";
     private readonly WebView2 view = new() { Dock = DockStyle.Fill };
     private readonly string dataRoot;
@@ -149,6 +149,7 @@ internal sealed class TimerWindow : RoundedWindow
     // check, not a signature or controller-authenticity verification.
     private static bool IsManagedEvaluationPayload()
     {
+        if(!OwnerPilotMode.ManagedUpdateAllowed)return false;
         try
         {
             var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -165,7 +166,7 @@ internal sealed class TimerWindow : RoundedWindow
     }
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, string smokeMode) : base("時間チェッカー")
+    public TimerWindow(string root, string smokeMode) : base(OwnerPilotMode.Enabled?OwnerPilotMode.Title:"時間チェッカー")
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
@@ -176,7 +177,7 @@ internal sealed class TimerWindow : RoundedWindow
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         if(UsesLayout)runPlacement=placementStore.Load();
-        Text = "時間の見積もりの甘さチェッカー";
+        Text = OwnerPilotMode.Title;
         // The same original multi-size icon is embedded in the EXE and the live tray.
         // The notification icon does not introduce background/close-to-tray behavior.
         using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
@@ -190,7 +191,7 @@ internal sealed class TimerWindow : RoundedWindow
         ShowIcon = true;
         if (!smoke || mode == "--smoke-dual-desktop")
         {
-            trayIcon = new NotifyIcon { Icon = appIcon, Text = "時間の見積もりの甘さチェッカー" };
+            trayIcon = new NotifyIcon { Icon = appIcon, Text = OwnerPilotMode.Title };
             trayIcon.MouseClick += (_, e) =>
             {
                 if (e.Button != MouseButtons.Left || IsDisposed || !Enabled) return;
@@ -364,7 +365,7 @@ internal sealed class TimerWindow : RoundedWindow
         core.Settings.AreHostObjectsAllowed=false;
         core.Settings.IsWebMessageEnabled=true;
         core.Settings.AreDefaultScriptDialogsEnabled=false;
-        core.SetVirtualHostNameToFolderMapping("time-estimate-checker.local",assets,CoreWebView2HostResourceAccessKind.Deny);
+        core.SetVirtualHostNameToFolderMapping(OwnerPilotMode.HostName,assets,CoreWebView2HostResourceAccessKind.Deny);
         core.NavigationStarting+=(_,e)=>{if(!IsPage(e.Uri))e.Cancel=true;};
         core.NewWindowRequested+=(_,e)=>e.Handled=true;
         core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
@@ -398,7 +399,7 @@ internal sealed class TimerWindow : RoundedWindow
                     case "analysis:fallback-close": if(role=="timer")ClientSize=LogicalSize(350,350);break;
                     case "records:reload": _ = ReloadViewAsync(core);break;
                     case "records:changed": if(!smoke&&!closeCheck&&!updateBusy)_ = AutoArchiveAsync();break;
-                    case "update:request": if(!smoke)_ = ShowInlineUpdateAsync();break;
+                    case "update:request": if(!smoke&&OwnerPilotMode.ManagedUpdateAllowed)_ = ShowInlineUpdateAsync();break;
                 }
             }
             catch(ArgumentException){}
@@ -641,6 +642,7 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
+            OwnerPilotMode.VerifyFixtures();
             CloudPilotPolicy.VerifyFixtures();
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
@@ -907,6 +909,7 @@ internal sealed class TimerWindow : RoundedWindow
 
     private async Task ShowInlineUpdateAsync()
     {
+        if(!OwnerPilotMode.ManagedUpdateAllowed)return;
         if(updateBusy||closeCheck||IsDisposed)return;
         if(analysis==null)await OpenAnalysisAsync();
         if(analysis is {IsDisposed:false} a)
@@ -1204,7 +1207,7 @@ internal sealed class AnalysisWindow : RoundedWindow
         if(Updates==null){Updates=new InlineUpdatePanel(controller,apply,preflight,()=>{Updates!.Hide();View.Show();},result);AddContent(Updates);}
         View.Hide();Updates.Show();Updates.BringToFront();
     }
-    internal AnalysisWindow(Action openFolder,Action? update):base("履歴・分析")
+    internal AnalysisWindow(Action openFolder,Action? update):base(OwnerPilotMode.Enabled?"履歴・分析｜架空記録のみ":"履歴・分析")
     {
         ClientSize=new Size(860,700);
         MinimumSize=new Size(340,320);
