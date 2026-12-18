@@ -17,7 +17,7 @@
     <AssemblyName>TimeEstimateCheckerOwnerPilot</AssemblyName>
     <DefineConstants>$(DefineConstants);TEC_OWNER_PILOT</DefineConstants>
   </PropertyGroup>
-  <Target Name="CheckOwnerPilotAssets" BeforeTargets="PrepareForBuild" Condition="'$(TecOwnerPilot)' == 'true' And '$(TecCloudPilotAssets)' == ''">
+  <Target Name="CheckOwnerPilotAssets" BeforeTargets="PrepareForBuild" Condition="'$(TecOwnerPilot)' == 'true' And ('$(TecCloudPilotAssets)' == '' Or !Exists('$(TecCloudPilotAssets)/owner-pilot-marker.json'))">
     <Error Text="Owner-pilot build requires explicit isolated assets." />
   </Target>
   <ItemGroup>
