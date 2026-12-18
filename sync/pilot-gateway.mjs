@@ -3,9 +3,10 @@
 import {rotatingIdentityVerifier} from "./web-identity.mjs";
 import {archiveFetch} from "./archive-wire.mjs";
 import {postgresStore} from "./gateway.mjs";
+import {ownerFixtureStore} from "./owner-pilot-store.mjs";
 const ok=(v,m)=>{if(!v)throw Error(m);};
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
-export function pilotGateway({projectUrl,origin,origins,allowedSubjects,query,core,providerFetch=globalThis.fetch,now=()=>Date.now()/1000}){
+export function pilotGateway({projectUrl,origin,origins,allowedSubjects,query,core,ownerFixtureOnly=false,providerFetch=globalThis.fetch,now=()=>Date.now()/1000}){
  const project=new URL(projectUrl);
  const frontOrigins=origins===undefined?[origin]:origins;
  ok(project.protocol==="https:"&&/^[a-z0-9-]+\.supabase\.co$/.test(project.hostname)&&project.href===project.origin+"/"&&!project.port&&!project.username&&!project.password,"invalid provider");
@@ -15,7 +16,8 @@ export function pilotGateway({projectUrl,origin,origins,allowedSubjects,query,co
  ok(typeof query==="function"&&typeof providerFetch==="function"&&typeof now==="function","server adapters required");
  const allow=new Set(allowedSubjects.map(x=>x.toLowerCase())),issuer=project.origin+"/auth/v1";
  const verify=rotatingIdentityVerifier({issuer,audience:"authenticated",jwksUrl:issuer+"/.well-known/jwks.json",fetcher:providerFetch,leeway:0,now});
- const store=postgresStore(query,{archive:true});
+ const rawStore=postgresStore(query,{archive:true});
+ const store=ownerFixtureOnly?ownerFixtureStore(rawStore):rawStore;
  // Cap page count as well as the per-operation byte limit; the client can request more
  // pages using the returned cursor. At most 8 operations of <= 900KB per response.
  const archiveStore={push:(id,op)=>store.push(id,op),pull:(id,cursor,limit)=>store.pull(id,cursor,Math.min(limit,8))};
