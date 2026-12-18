@@ -7,6 +7,8 @@ import {directPoolOptions,restrictedArchiveQuery,CHECK} from "../restricted-quer
 import {postgresStore} from "../../../sync/gateway.mjs";
 import {archiveAdapter} from "../../../sync/archive.mjs";
 import {makeOperation} from "../../../sync/protocol.mjs";
+import {fixtureRecord} from "../../../sync/owner-pilot-fixture.mjs";
+import {ownerFixtureStore} from "../../../sync/owner-pilot-store.mjs";
 if(process.env.TEC_DISPOSABLE_DB!=="1")throw Error("disposable fixture only");
 const ca=readFileSync(process.env.TEC_TEST_CA,"utf8");
 const password="synthetic-runtime-only-password-2026";
@@ -28,6 +30,30 @@ try{
  assert.equal((await store.pull(b,0,8)).changes.length,0);
  const wrong=await makeOperation({deviceId:"test",opId:"conflict",baseRevision:0,record:unit("changed")},adapter.validate);
  assert.equal((await store.push(a,wrong)).status,"conflict");
+ // The exact owner-only candidate, same real restricted driver and disposable DB.
+ const pilot=ownerFixtureStore(store),owner=crypto.randomUUID(),other=crypto.randomUUID();
+ const wrap=(variant)=>{const record=fixtureRecord(variant);return {archiveVersion:1,id:record.id,status:"completed",record,trial:null};};
+ const pA=await makeOperation({deviceId:"device-A",opId:"fixture-A",baseRevision:0,record:wrap("A")},adapter.validate);
+ const pB=await makeOperation({deviceId:"device-B",opId:"fixture-B",baseRevision:0,record:wrap("B")},adapter.validate);
+ assert.equal((await pilot.pull(owner,0,8)).changes.length,0);
+ const written=await pilot.push(owner,pA);assert.equal(written.status,"applied");
+ assert.deepEqual(await pilot.push(owner,pA),written);
+ assert.deepEqual((await pilot.pull(owner,0,8)).changes,[written.entry]);
+ assert.deepEqual((await pilot.pull(owner,0,8)).changes,[written.entry]);
+ assert.deepEqual(await pilot.pull(owner,1,8),{changes:[],cursor:1,hasMore:false});
+ assert.equal((await pilot.push(owner,pB)).status,"conflict");
+ const overwrite=await makeOperation({deviceId:"device-B",opId:"overwrite",baseRevision:1,record:wrap("B")},adapter.validate);
+ await assert.rejects(pilot.push(owner,overwrite),/scope rejected/);
+ const nonFixture=await makeOperation({deviceId:"device-B",opId:"unrelated",baseRevision:0,record:unit("not a fixture")},adapter.validate);
+ await assert.rejects(pilot.push(owner,nonFixture),/scope rejected/);
+ assert.deepEqual((await pilot.pull(owner,0,8)).changes,[written.entry]);
+ assert.deepEqual(await pilot.pull(other,0,8),{changes:[],cursor:0,hasMore:false});
+ // A non-pilot scope cannot be pulled or modified through this guarded store.
+ await assert.rejects(pilot.pull(a,0,8),/scope rejected/);
+ await assert.rejects(pilot.push(a,pA),/scope rejected/);
+ assert.equal((await store.pull(a,0,8)).changes.length,1);
+ console.log("Owner fixture: actual DB replay, two-device conflict, no overwrite, unrelated scope denial passed");
+
 }finally{await pool.end()}
 for(const cfg of [{...config,ssl:false},{...config,host:"127.0.0.1"},{...config,user:"postgres",password:"ci-only-password"}]){
  const p=new pg.Pool(cfg);
