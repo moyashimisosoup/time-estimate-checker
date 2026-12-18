@@ -117,3 +117,21 @@ jobs:
           deno cache --config deno.json --frozen index.ts
           deno check --config deno.json --frozen index.ts
           test -s evaluation/supabase/staging-activation.mjs
+      - name: Package the reviewed disabled and synthetic-only activation candidates
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          for bundle in tec-disabled-edge-bundle tec-activation-candidate; do
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$bundle" | gzip -n > "$bundle.tar.gz"
+            sha256sum "$bundle.tar.gz"
+          done
+          sha256sum tec-disabled-edge-bundle.tar.gz tec-activation-candidate.tar.gz > OWNER_EDGE_SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TEC-OwnerPilot-Edge-candidates-NOT-DEPLOYED
+          path: |
+            ${{ runner.temp }}/tec-disabled-edge-bundle.tar.gz
+            ${{ runner.temp }}/tec-activation-candidate.tar.gz
+            ${{ runner.temp }}/OWNER_EDGE_SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
