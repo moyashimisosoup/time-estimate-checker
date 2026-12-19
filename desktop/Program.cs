@@ -370,8 +370,12 @@ internal sealed class TimerWindow : RoundedWindow
         core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
         core.DownloadStarting+=(_,e)=>SaveLocalExport(core,e);
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+        var cloud=CloudPilotPolicy.Read(assets);
         core.WebResourceRequested+=(_,e)=>{
             if(IsPage(e.Request.Uri)||e.Request.Uri.StartsWith("blob:"+Origin,StringComparison.Ordinal))return;
+            if(cloud.AllowsLocal(e.Request.Uri,e.Request.Method))return;
+            bool fetchContext=e.ResourceContext is CoreWebView2WebResourceContext.XmlHttpRequest or CoreWebView2WebResourceContext.Fetch;
+            if(cloud.AllowsApi(e.Request.Uri,e.Request.Method,role,fetchContext))return;
             e.Response=env.CreateWebResourceResponse(null,403,"Blocked","");
         };
         core.WebMessageReceived+=(_,e)=>{
@@ -637,6 +641,7 @@ internal sealed class TimerWindow : RoundedWindow
                 for(int i=0;i<80;i++){if(await c.ExecuteScriptAsync(js)=="true")return;await Task.Delay(100);}
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
+            CloudPilotPolicy.VerifyFixtures();
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
@@ -717,7 +722,7 @@ internal sealed class TimerWindow : RoundedWindow
             await WaitTrue(core,"document.body.dataset.timerPhase==='running'");
             await WaitTrue(core,"motionPhase==='running' && motionMode==='normal'");
             await WaitTrue(core,"(()=>{const raw=localStorage.getItem(key),before=layoutGenerationSeen;const stale=decodeLayoutMessage('layout:micro:'+(before+1)+':setup',before,layoutPhaseSent);const fresh=decodeLayoutMessage('layout:normal:'+(before+1)+':running',before,layoutPhaseSent);return stale===null&&fresh?.mode==='normal'&&localStorage.getItem(key)===raw;})()");
-            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan[3].delay<plan[4].delay&&phaseMotionPlan('running','running','micro').length===0;})()");
+            await WaitTrue(core,"(()=>{const plan=phaseMotionPlan('setup','running','normal');return plan.map(x=>x.id).join(',')==='clock,timerLabel,bar,pause,finish'&&plan.every((x,i)=>x.duration>=650&&(i===0||x.delay-plan[i-1].delay>=100))&&Math.max(...plan.map(x=>x.delay+x.duration))>=1100&&Math.max(...plan.map(x=>x.delay+x.duration))<=1500&&phaseMotionPlan('running','running','micro').length===0;})()");
             await WaitTrue(core,"phaseAnimations.length===0 && getComputedStyle(document.getElementById('clock')).transform==='none'");
             // Mode changes are a local display preference, never a timing mutation.
             await WaitTrue(core,"timerMode==='up' && document.getElementById('timerLabel').textContent==='経過時間' && !document.getElementById('bar').hidden");
@@ -737,6 +742,10 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null||!analysis.HasUnifiedChrome)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
             await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
+            if(File.Exists(Path.Combine(AppContext.BaseDirectory,"assets","pilot-runtime.json"))){
+                await WaitTrue(second,"typeof window.supabase?.createClient==='function' && document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
+                await WaitTrue(core,"document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
+            }
             await WaitTrue(second,"getComputedStyle(document.getElementById('analysisHeading')).userSelect!=='none'");
             await WaitTrue(second,"getComputedStyle(document.body).backgroundColor==="+JsonSerializer.Serialize(expectedSurface)+" && getComputedStyle(document.body).backgroundImage==='none'");
             await WaitTrue(core,"!document.getElementById('running').hidden && document.getElementById('historyPanel').hidden");

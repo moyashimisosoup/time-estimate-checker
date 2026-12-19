@@ -17,7 +17,7 @@ internal class RoundedWindow : Form
     private bool autoHide, keyboardReveal, glass;
     private long hideAfter, animationStart;
     private const int ChromeHideGraceMs=340;
-    private const int PaletteMotionMs=180;
+    private const int PaletteMotionMs=440;
     private ToolPalette? palette;
     private Control? contentView;
     private double animationFrom, animationTo;

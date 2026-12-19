@@ -75,6 +75,7 @@ def main():
         inventory["missing"].append("Inno license")
     # Inventory exact frozen modules to support dependency-by-dependency review.
     for var in ["TEC_FROZEN_WORKER","TEC_FROZEN_FEED"]:
+        if var not in os.environ:continue # source-only network Setup: no frozen Python
         exe=Path(os.environ[var])
         tool=Path(sys.executable).parent/"Scripts"/"pyi-archive_viewer.exe"
         if not tool.is_file():tool=Path(sysconfig.get_path("scripts"))/"pyi-archive_viewer.exe"
