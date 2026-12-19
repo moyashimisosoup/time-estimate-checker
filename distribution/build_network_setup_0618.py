@@ -134,8 +134,9 @@ end;
             if log.exists():print(log.read_text(encoding="utf-8-sig",errors="replace")[-16000:])
             raise
     profile=install/"app-dist.json"
-    def worker(cmd,*args,expected=0):
-        return run([install/"af-update-worker.exe","--profile",profile,"--managed-root",managed,cmd,*args],expected=expected,timeout=150)
+    target_profile=work/"new-target-profile.json";target_profile.write_text(json.dumps(p),encoding="utf-8")
+    def worker(cmd,*args,expected=0,target=None):
+        return run([install/"af-update-worker.exe","--profile",target or profile,"--managed-root",managed,cmd,*args],expected=expected,timeout=150)
     def state():return json.loads(worker("status"))
     def app(v):return managed/"versions"/v/"TimeEstimateChecker.exe"
     def verify():
@@ -159,9 +160,9 @@ end;
         assert canary.read_bytes()==b"network-runtime"
     setup_run(old_setup,True);assert state()["active"]=="0.6.17"
     prior=fixture();run([app("0.6.17"),"--smoke-restart-start",prior],timeout=45)
-    worker("apply","--manifest",manifest,"--archive",archive,"--trusted-manifest-sha256","0"*64,"--confirm",expected=2)
+    worker("apply","--manifest",manifest,"--archive",archive,"--trusted-manifest-sha256","0"*64,"--confirm",expected=2,target=target_profile)
     assert state()["active"]=="0.6.17"
-    worker("apply","--manifest",manifest,"--archive",archive,"--trusted-manifest-sha256",trusted,"--confirm")
+    worker("apply","--manifest",manifest,"--archive",archive,"--trusted-manifest-sha256",trusted,"--confirm",target=target_profile)
     assert state()["active"]==VERSION and state()["previous"]=="0.6.17"
     run([app(VERSION),"--smoke-restart-finish",prior],timeout=45)
     run([app(VERSION),"--af-update-request-smoke"],expected=44881,timeout=90)

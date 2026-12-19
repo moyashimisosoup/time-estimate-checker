@@ -3,6 +3,7 @@ import {readFileSync,writeFileSync,existsSync,copyFileSync,mkdirSync,readdirSync
 import {createHash} from "node:crypto";
 import {join,resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
+import {fixturePatch} from "../../sync/owner-pilot-fixture.mjs";
 const here=dirname(fileURLToPath(import.meta.url)),repo=resolve(here,"../.."),out=join(here,"pilot-dist");
 const ok=(x,m)=>{if(!x)throw Error(m);};
 ok(!existsSync(out),"pilot-dist already exists; use a clean checkout");
@@ -22,7 +23,7 @@ const pkgDir=join(here,"node_modules/@supabase/supabase-js"),pkg=JSON.parse(read
 ok(pkg.version==="2.120.0","unexpected SDK version");
 const umd=join(pkgDir,"dist/umd/supabase.js");ok(existsSync(umd),"SDK UMD missing");
 mkdirSync(join(out,"sync"),{recursive:true});mkdirSync(join(out,"vendor"));
-const modules=["account.mjs","archive.mjs","auth-panel.mjs","client.mjs","conflict-review.mjs","migration.mjs","outbox.mjs","protocol.mjs","reflection.mjs","review-panel.mjs","revision-review.mjs","session-fence.mjs","supabase-auth.mjs","web-identity.mjs"];
+const modules=["account.mjs","archive.mjs","auth-panel.mjs","client.mjs","conflict-review.mjs","migration.mjs","outbox.mjs","owner-pilot-fixture.mjs","protocol.mjs","reflection.mjs","review-panel.mjs","revision-review.mjs","session-fence.mjs","supabase-auth.mjs","web-identity.mjs"];
 for(const m of modules)copyFileSync(join(repo,"sync",m),join(out,"sync",m));
 copyFileSync(umd,join(out,"vendor/supabase.js"));
 copyFileSync(join(here,"pilot-entry.mjs"),join(out,"pilot-entry.mjs"));
@@ -41,6 +42,7 @@ for(const [path,info] of Object.entries(lock.packages)){
  for(const n of names)notices.push(path+" "+info.version+" / "+n+"\n"+readFileSync(join(dir,n),"utf8"));
 }
 writeFileSync(join(out,"THIRD_PARTY_NOTICES.txt"),notices.join("\n\n"));
-const files=["index.html","pilot-entry.mjs","pilot-config.mjs","pilot-runtime.json","vendor/supabase.js","THIRD_PARTY_NOTICES.txt",...modules.map(m=>"sync/"+m)];
+for(const v of ["A","B"])writeFileSync(join(out,"owner-fixture-"+v+".json"),JSON.stringify(fixturePatch(v),null,2)+"\n");
+const files=["owner-fixture-A.json","owner-fixture-B.json","index.html","pilot-entry.mjs","pilot-config.mjs","pilot-runtime.json","vendor/supabase.js","THIRD_PARTY_NOTICES.txt",...modules.map(m=>"sync/"+m)];
 writeFileSync(join(out,"MANIFEST.json"),JSON.stringify({kind:"tec-isolated-pilot",sdk:pkg.version,files:Object.fromEntries(files.map(f=>[f,createHash("sha256").update(readFileSync(join(out,f))).digest("hex")]))},null,2)+"\n");
 console.log(config===null?"Built disabled-by-default pilot frontend with local SDK and notices.":"Built an explicitly configured private pilot. Do not publish this artifact or configuration.");

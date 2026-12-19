@@ -14,7 +14,7 @@ internal sealed class CloudPilotPolicy
     private static readonly HashSet<string> LocalFiles=new(StringComparer.Ordinal){
         "vendor/supabase.js","pilot-entry.mjs","pilot-config.mjs",
         "sync/account.mjs","sync/archive.mjs","sync/auth-panel.mjs","sync/client.mjs",
-        "sync/conflict-review.mjs","sync/migration.mjs","sync/outbox.mjs","sync/protocol.mjs",
+        "sync/conflict-review.mjs","sync/migration.mjs","sync/outbox.mjs","sync/owner-pilot-fixture.mjs","sync/protocol.mjs",
         "sync/reflection.mjs","sync/review-panel.mjs","sync/revision-review.mjs",
         "sync/session-fence.mjs","sync/supabase-auth.mjs","sync/web-identity.mjs"
     };

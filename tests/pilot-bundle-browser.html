@@ -8,6 +8,9 @@ try{
  check(typeof w.supabase?.createClient==="function","actual local SDK loaded");
  check($("liveAuthPanel").hidden&&$("liveSyncReview").hidden,"default config disabled");
  const [{supabaseAuthAdapter},{archiveAdapter},{openOutbox},{browserSessionFence},{mountAuthPanel},{mountSyncReview},{archiveReferenceStore,archiveFetch}]=await Promise.all(["supabase-auth","archive","outbox","session-fence","auth-panel","review-panel"].map(n=>import(root+"sync/"+n+".mjs")).concat(import("../sync/archive-wire.mjs")));
+ const {fixturePatch,isOwnerFixture}=await import(root+"sync/owner-pilot-fixture.mjs"),{ownerFixtureFetch}=await import(root+"pilot-entry.mjs");
+ const mountOwner=(root,opts)=>mountSyncReview(root,{...opts,ownerFixtureOnly:true});
+ const wait=async(fn,m)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
  const core=w.makeCore(),adapter=archiveAdapter(core),A="11111111-1111-4111-8111-111111111111",email="fixture@example.invalid",url="https://synthetic.supabase.co",issuer=url+"/auth/v1",now=()=>Math.floor(Date.now()/1000);
  const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]),jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),alg:"ES256",kid:"fixture"};
  const enc=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),json=x=>enc(new TextEncoder().encode(JSON.stringify(x)));
@@ -28,17 +31,22 @@ try{
  const store=archiveReferenceStore(core),handler=archiveFetch({core,archiveStore:store,verifyIdentity:async t=>t===token?{subject:A}:null});
  const {stagingEdgeRoute}=await import("../evaluation/supabase/edge-route.mjs"),route=stagingEdgeRoute(handler),base=url+"/functions/v1/tec-staging-sync/";
  const apiFetch=(u,i)=>{apiCalls++;const target=new URL(u);check(target.origin===url&&/^\/functions\/v1\/tec-staging-sync\/v3\/(push|pull)$/.test(target.pathname),"exact hosted function path");target.pathname=target.pathname.replace("/functions/v1","");return route(new Request(target,i));};
+ const guardedFetch=ownerFixtureFetch(base,apiFetch);
  const db=await openOutbox(indexedDB,"pilot-browser-"+crypto.randomUUID());
- const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch,now});
- $("title").value="synthetic";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
- const before=localStorage.getItem(key);$("historyToggle").click();$("deviceTransfer").open=true;
+ const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:guardedFetch,now});
+ $("historyToggle").click();$("deviceTransfer").open=true;$("restoreToggle").click();
+ const patch=fixturePatch("A");patch.records.push({...structuredClone(patch.records[0]),id:"synthetic-unrelated",title:"【架空】送信対象外"});
+ const files=new w.DataTransfer();files.items.add(new w.File([JSON.stringify(patch)],"owner-fixture-A.json",{type:"application/json"}));
+ $("restoreFile").files=files.files;$("restoreFile").dispatchEvent(new w.Event("change"));
+ await wait(()=>$("restoreApply").disabled===false,"fixed synthetic fixture preview");$("restoreApply").click();await w.writerIdle();
+ const before=localStorage.getItem(key);check(JSON.parse(before).records.length===2,"fixture and unrelated local record loaded");
  // Test-only injection of intercepted HTTP, not the production bootstrap.
- const panel=w.connectLiveAuth(mountAuthPanel,mountSyncReview,auth),q=s=>$("liveAuthPanel").querySelector(s),b=k=>q('[data-auth="'+k+'"]'),r=k=>$("liveSyncReview").querySelector('[data-action="'+k+'"]');
- const wait=async(fn,m)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
+ const panel=w.connectLiveAuth(mountAuthPanel,mountOwner,auth),q=s=>$("liveAuthPanel").querySelector(s),b=k=>q('[data-auth="'+k+'"]'),r=k=>$("liveSyncReview").querySelector('[data-action="'+k+'"]');
+
  check(!calls.length&&!apiCalls,"no auto request");
  q("[data-address]").value=email;b("request").click();await wait(()=>!q("[data-code]").hidden&&!b("verify").disabled,"code");
  q("[data-token]").value="123456";b("verify").click();await wait(()=>r("migration")&&!r("migration").disabled,"login");
- check(apiCalls===0,"login no upload");
+ check(apiCalls===0,"login no upload");check(!r("revision")&&!r("conflict")&&!r("adoption"),"pilot has no overwrite controls");
  r("migration").click();await wait(()=>!r("confirm").disabled,"preview");r("confirm").click();await wait(()=>!r("sync").disabled,"stage");
  b("refresh").click();await wait(()=>r("sync")&&!r("sync").disabled,"refresh");
  r("sync").click();await wait(()=>!r("sync").disabled,"sync");check(store.pull(A).changes.length===1&&localStorage.getItem(key)===before,"real SDK and live timer");
@@ -49,11 +57,11 @@ try{
  const secondLoaded=new Promise(r=>frame.onload=r);frame.src=root+"index.html?second-device";await secondLoaded;
  const w2=frame.contentWindow,d2=w2.document,z=id=>d2.getElementById(id);
  const db2=await openOutbox(indexedDB,"pilot-second-"+crypto.randomUUID());
- const auth2=supabaseAuthAdapter({createClient:w2.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db2,archiveAdapter:archiveAdapter(w2.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch,now});
+ const auth2=supabaseAuthAdapter({createClient:w2.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db2,archiveAdapter:archiveAdapter(w2.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:guardedFetch,now});
  z("title").value="second-device running";z("form").requestSubmit();await w2.writerIdle();
  const activeBefore=JSON.parse(localStorage.getItem(key)).active;check(activeBefore?.title==="second-device running","second active timer");
  z("historyToggle").click();z("deviceTransfer").open=true;
- const panel2=w2.connectLiveAuth(mountAuthPanel,mountSyncReview,auth2),q2=s=>z("liveAuthPanel").querySelector(s),b2=k=>q2('[data-auth="'+k+'"]'),r2=k=>z("liveSyncReview").querySelector('[data-action="'+k+'"]');
+ const panel2=w2.connectLiveAuth(mountAuthPanel,mountOwner,auth2),q2=s=>z("liveAuthPanel").querySelector(s),b2=k=>q2('[data-auth="'+k+'"]'),r2=k=>z("liveSyncReview").querySelector('[data-action="'+k+'"]');
  q2("[data-address]").value=email;b2("request").click();await wait(()=>!q2("[data-code]").hidden&&!b2("verify").disabled,"second code");
  q2("[data-token]").value="123456";b2("verify").click();await wait(()=>r2("sync")&&!r2("sync").disabled,"second login");
  r2("sync").click();await wait(()=>!r2("sync").disabled,"second receive");
@@ -62,12 +70,24 @@ try{
  r2("direct-import").click();await wait(()=>!r2("confirm").disabled,"direct preview");
  check(JSON.parse(localStorage.getItem(key)).records.length===0,"preview no write");
  r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"direct import complete");
- const after=JSON.parse(localStorage.getItem(key)),sent=JSON.parse(before).records[0];
+ const after=JSON.parse(localStorage.getItem(key)),sent=JSON.parse(before).records.find(x=>x.id==="tec-owner-pilot-fixture-001");
  check(after.records.length===1,"direct received record count "+after.records.length+" / "+z("liveSyncReview").querySelector("[data-status]").textContent);
  check(w2.makeCore().importPlan({schema_version:1,active:null,records:[sent]},after.records).duplicate===1,"direct received record semantic equality");
  check(JSON.stringify(after.active)===JSON.stringify(activeBefore),"active unchanged");
+ r2("sync").click();await wait(()=>!r2("sync").disabled,"second sync");r2("reflection").click();await wait(()=>!r2("confirm").disabled,"second reflection preview");r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"second reflection confirmation");
  r2("direct-import").click();await wait(()=>!r2("direct-import").disabled,"duplicate preview");
  check(r2("confirm").disabled&&JSON.parse(localStorage.getItem(key)).records.length===1,"duplicate no mutation");
+ // Deliberately change ONLY the isolated synthetic record on B through the actual correction UI.
+ const recordRow=z("records").querySelector(".log-entry");check(recordRow,"synthetic history row");
+ recordRow.querySelector("button[aria-expanded]").click();recordRow.querySelector('input[aria-label="訂正後の作業名"]').value="【架空】Bの異なる記録";
+ recordRow.querySelector(".record-edit button").click();await w2.writerIdle();
+ const conflictBefore=localStorage.getItem(key);check(JSON.parse(conflictBefore).records[0].title==="【架空】Bの異なる記録","local conflict seeded");
+ r2("sync").click();await wait(()=>!r2("sync").disabled,"conflict receive");r2("reflection").click();await wait(()=>!r2("confirm").disabled,"conflict reflection");r2("confirm").click();await wait(()=>!r2("direct-import").disabled,"conflict reflection done");
+ r2("direct-import").click();await wait(()=>!r2("direct-import").disabled,"conflict preview");
+ check(r2("confirm").disabled&&z("liveSyncReview").querySelector("[data-status]").textContent.includes("競合（変更しない） 1件"),"conflict reported");
+ check(localStorage.getItem(key)===conflictBefore&&JSON.stringify(JSON.parse(conflictBefore).active)===JSON.stringify(activeBefore),"conflict never mutates existing record or active");
+ const priorCalls=apiCalls;r2("migration").click();await wait(()=>!r2("migration").disabled,"non-fixture outbound refused");check(r2("confirm").disabled&&apiCalls===priorCalls,"non-fixture data never sent");
+ check(store.pull(A).changes.length===1&&isOwnerFixture(store.pull(A).changes[0].record),"server fixture unchanged");
  await panel2.dispose();db2.close();localStorage.removeItem(key);
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
