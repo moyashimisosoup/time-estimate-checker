@@ -16,7 +16,7 @@ PIN="52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 RUNTIME="af-runtime-31411"
 OLD_SHA="a857f2bc9e3dc4daf29d2e3716cc59c1767fd7453a7b4a4e11b76f1f84d2883e"
 OLD_MANIFEST="f29028081f16225f03942737dd47e8fe848413f51799a984b2840482147f5ff8"
-OLD_ZIP="2008c7a14d589224df0ee30f655ad20f0125810e756936eff271c73d82c9d970f"
+OLD_ZIP="2008c7a14d589224df0ee30f655ad20f0125810e756936ff271c73d82c9d970f"
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -124,7 +124,9 @@ end;
     assert not install.exists() and not managed.parent.exists() and not data.parent.exists()
     data.mkdir(parents=True);canary=data/"synthetic-canary.txt";canary.write_bytes(b"network-runtime")
     old_setup=old/"TimeEstimateChecker-Preview-Setup-0.6.17.exe"
-    assert digest(old_setup)==OLD_SHA and digest(old/"manifest.json")==OLD_MANIFEST and digest(old/NAME)==OLD_ZIP
+    for path,expected in ((old_setup,OLD_SHA),(old/"manifest.json",OLD_MANIFEST),(old/NAME,OLD_ZIP)):
+        actual=digest(path)
+        assert len(expected)==64 and actual==expected, f"{path.name}: expected {expected}, actual {actual}"
     def setup_run(exe,first=False):
         log=work/("setup-"+uuid.uuid4().hex+".log")
         try:run([exe,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LANG=japanese","/LOG="+str(log)]+(["/DIR="+str(install),"/TASKS=desktopicon"] if first else []),timeout=360)
