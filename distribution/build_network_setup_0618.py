@@ -17,6 +17,9 @@ RUNTIME="af-runtime-31411"
 OLD_SHA="a857f2bc9e3dc4daf29d2e3716cc59c1767fd7453a7b4a4e11b76f1f84d2883e"
 OLD_MANIFEST="f29028081f16225f03942737dd47e8fe848413f51799a984b2840482147f5ff8"
 OLD_ZIP="2008c7a14d589224df0ee30f655ad20f0125810e756936ff271c73d82c9d970f"
+# Candidate is evaluated after publication: exact existing public v0.6.18 bytes, not candidate output.
+PUBLIC_MANIFEST="1628513d165868a1dd837fc05ae43b55c39369f1fea1df9518771740883a657f"
+PUBLIC_ZIP="b71151b96ee4c1db038b7387a499568ba1733109aa5e924e115505fdc7e7f109"
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -173,16 +176,16 @@ end;
     setup_run(setup);verify();assert state()["previous"]=="0.6.17"
     run([app(VERSION),"--smoke-restart-finish",prior],timeout=45)
     run([app(VERSION),"--smoke-dual-desktop"],timeout=100)
-    # Real public feed through the source-only bridge; new version still unpublished.
+    # Real public feed through the source-only bridge; published predecessor bytes are fixed (candidate is not published).
     feed=work/"feed.json";feed.write_text(json.dumps({"schema_version":1,"owner":"moyashimisosoup","repo":"time-estimate-checker","channel":"preview"}))
     old_profile=work/"old-profile.json";old_profile.write_text(json.dumps(dict(p,version="0.6.17")))
     cmd=[install/"af-preview-feed.exe","--profile",old_profile,"--feed",feed]
     run(cmd+["check","--current-version","0.6.16"],expected=2)
     offer=json.loads(run(cmd+["check","--current-version","0.6.16","--confirm-network"],timeout=90))
-    assert offer["version"]=="0.6.17" and offer["manifest"]["sha256"]==OLD_MANIFEST
-    downloaded=work/"public-old"
-    run(cmd+["download","--version","0.6.17","--trusted-manifest-sha256",OLD_MANIFEST,"--output",downloaded,"--confirm-network"],timeout=220)
-    assert digest(downloaded/NAME)==OLD_ZIP and digest(downloaded/"manifest.json")==OLD_MANIFEST
+    assert offer["version"]=="0.6.18" and offer["manifest"]["sha256"]==PUBLIC_MANIFEST
+    downloaded=work/"public-0618"
+    run(cmd+["download","--version","0.6.18","--trusted-manifest-sha256",PUBLIC_MANIFEST,"--output",downloaded,"--confirm-network"],timeout=220)
+    assert digest(downloaded/NAME)==PUBLIC_ZIP and digest(downloaded/"manifest.json")==PUBLIC_MANIFEST
     worker("rollback","--confirm");assert state()["active"]=="0.6.17" and state()["high_water"]==VERSION
     worker("rollback","--confirm");verify()
     setup_run(setup);verify();uninstall()
