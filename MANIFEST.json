@@ -1,0 +1,26 @@
+{
+  "kind": "tec-isolated-pilot",
+  "sdk": "2.120.0",
+  "files": {
+    "index.html": "bae2f110554a84f80c602edeae87828a2c637e945c13f404e138df945d1ab2cf",
+    "pilot-entry.mjs": "9dca790aab525d8680e1391706298ae8d5ecb4e379599e1ab94c32bb54fd951b",
+    "pilot-config.mjs": "fabf6997a3adf11e45d11e3c4d58d0634ab98f9d72f3116f3694123818ccd457",
+    "pilot-runtime.json": "38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed",
+    "vendor/supabase.js": "41d8bb734a812c41b876a55beb410fe817b5f3910effa2c0cae5199efdd1e474",
+    "THIRD_PARTY_NOTICES.txt": "0873b6be90fa08fd8a49041d038e4d0b59c2853b17b4a60c14a8cf60bf3d7b4e",
+    "sync/account.mjs": "8da392a43db6d0e33cc861915cb2d7d7dcf5fdf88b3d4b4b9719035246469828",
+    "sync/archive.mjs": "982a5d06e93d3bd9328869f2b451d314a4a5b494a6dcc188ada90b632f982880",
+    "sync/auth-panel.mjs": "c4b73d4d5188d746ce8ee1af0b175af83978136189bf24768116ddd21f0cdb0c",
+    "sync/client.mjs": "353638067fcfa5b77f7e08beec8486649e0c52dab992f7c0842407727c1aecdf",
+    "sync/conflict-review.mjs": "7a5c11506d1fbf811d1963c68d5b9bb6e8dcdf00220e023d013efae21a51e605",
+    "sync/migration.mjs": "198ed283560d90793ca6e03a9bf99f3c9da3cfc530f42a01e4c3ead8ffab4bb2",
+    "sync/outbox.mjs": "8151cc0beb6d53f44376ceb4623d305eb9d0a82e95456691b1f3747a45773de5",
+    "sync/protocol.mjs": "5bf0d3ef8b48c5832c65dbcaf9bd24a18805f82ffdfbc0c51ac452b2ee7b36e8",
+    "sync/reflection.mjs": "721de389d7cfc1d7887690b7624a5bf404e55cdd39646827dfc704ca191cb249",
+    "sync/review-panel.mjs": "bd4ba19eb67a318f04dfcf5ccaa610535613bba6df87b1d0c52fabf8d45217fc",
+    "sync/revision-review.mjs": "ff1ca6313223915e909a411f7e2151a0b017fc407541952acf3a52518bfd0515",
+    "sync/session-fence.mjs": "b810a6c33be075ef565499c69de4cea2761840d4f391eaa3c28d2d3cddc757d4",
+    "sync/supabase-auth.mjs": "6ec09fda64d57a424fab79cf8985ee353548d398d977e15942bee8223033bc8e",
+    "sync/web-identity.mjs": "548b611d892930c9e0eb07fa0e5910870d517a1e18cb3c8da5b932cb4e330186"
+  }
+}
