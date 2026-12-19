@@ -1,8 +1,10 @@
+import {isOwnerFixtureRecord} from "./owner-pilot-fixture.mjs";
 // Evaluation UI only. No provider, credentials, network or live-store writer here.
 // The owner supplies a verified current session and a fresh local archive reader.
-export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null,applyServerVersion=null,previewImport=null,applyImport=null}){
+export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null,applyServerVersion=null,previewImport=null,applyImport=null,ownerFixtureOnly=false}){
  if(!root||typeof getSession!=="function"||typeof readSource!=="function"||typeof savePatch!=="function")throw Error("review adapters required");
  root.innerHTML='<h2>同期の確認（評価用）</h2><p>元の記録は変更しません。同期は任意です。送信と受信の確認は別々に行います。</p><p data-status role="status" aria-live="polite"></p><div data-actions></div><div data-revisions></div>';
+ if(ownerFixtureOnly)root.querySelector("h2").textContent="本人同期試験（架空記録のみ）";
  const status=root.querySelector("[data-status]"),actions=root.querySelector("[data-actions]");
  const buttons={},revisions=root.querySelector("[data-revisions]");
  let review=null,busy=false,disposed=false,observed=null;
@@ -34,13 +36,15 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
   finally{busy=false;controls();}
  }
  async function source(s){current(s);const data=await readSource();current(s);return structuredClone(data);}
+ async function outboundSource(s){const data=await source(s);if(!ownerFixtureOnly)return data;const records=data.records.filter(r=>r?.id==="tec-owner-pilot-fixture-001");if(records.length>1||!records.every(isOwnerFixtureRecord))throw Error("only exact synthetic fixture may be sent");return {schema_version:1,active:null,records,predictionTrials:[]};}
  async function refresh(s){reset();if(!s){msg("同期は未接続です。通常の計測はそのまま使えます。");return;}const p=await s.status();current(s);msg("未送信 "+p.pending+"件・競合 "+p.conflicts+"件・確認済み "+p.acknowledged+"件");}
  button("refresh","状態を確認",refresh);
  button("migration","この端末の記録を確認",async s=>{
-  reset();const p=await s.previewMigration(await source(s));current(s);
+  reset();const p=await s.previewMigration(await outboundSource(s));current(s);
   review={kind:"migration",session:s,confirmation:p.confirmation};
   msg("送信待ちに追加 "+p.queued+"件・同一 "+p.unchanged+"件・保留 "+p.deferred.length+"件・競合等 "+p.blocked.length+"件。確定しても、同期を実行するまで送信しません。");
  });
+ if(!ownerFixtureOnly){
  button("revision","訂正した記録を確認",async s=>{
   reset();const p=await s.previewRevisions(await source(s));current(s);
   review={kind:"revision",session:s,confirmation:p.confirmation};
@@ -89,10 +93,11 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
   if(typeof saveRecovery!=="function")throw Error("recovery download unavailable");
   saveRecovery(JSON.stringify(data,null,2));msg("復旧用データを保存しました。通常の記録取り込みには使用できません。");
  });
+ }
  button("sync","同期を実行",async s=>{reset();current(s);await s.sync();current(s);await refresh(s);});
  button("reflection","受信記録を確認",async s=>{
   reset();const existing=await s.reflectedArchive();current(s);
-  const initialize=!existing, data=initialize?await source(s):undefined;
+  const initialize=!existing, data=initialize?(ownerFixtureOnly?{schema_version:1,active:null,records:[],predictionTrials:[]}:await source(s)):undefined;
   const p=await s.previewReflection(data);current(s);
   review={kind:"reflection",session:s,confirmation:p.confirmation,initialize};
   msg("受信記録の追加候補 "+p.added+"件・予測 "+p.predictionsAdded+"件・保留 "+p.blocked.length+"件・出力可能 "+p.exportable+"件。確定しても元の計測記録は変更しません。");
@@ -106,13 +111,14 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
  });
  button("confirm","確認して確定",async s=>{
   const p=review,choices=selected(),conflict=conflictChoice();reset();if(!p||p.session!==s)throw Error("review required");
+  if(ownerFixtureOnly&&!["migration","reflection","direct-import"].includes(p.kind))throw Error("owner pilot is additive only");
   if(p.kind==="direct-import"){
    const patch=await s.exportReflectedPatch();current(s);
    if(JSON.stringify(patch)!==p.patch||typeof applyImport!=="function")throw Error("received archive changed");
    const result=await applyImport(patch,p.expected,()=>current(s));current(s);
    msg(result.added+"件、予測 "+result.predictions+"件をこの端末に追加しました。既存記録と計測中のタイマーは変更していません。");
   }else if(p.kind==="migration"){
-   const data=await source(s);const r=await s.confirmMigration(data,p.confirmation);current(s);msg("送信待ち "+r.queued+"件を登録しました。まだ送信していません。");
+   const data=await outboundSource(s);const r=await s.confirmMigration(data,p.confirmation);current(s);msg("送信待ち "+r.queued+"件を登録しました。まだ送信していません。");
   }else if(p.kind==="revision"){
    const data=await source(s);const r=await s.confirmRevisions(data,p.confirmation,choices);current(s);msg("訂正 "+r.queued+"件を送信待ちに登録しました。まだ送信していません。");
   }else if(p.kind==="adoption"){
@@ -125,7 +131,7 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
    const data=await source(s),r=await s.confirmConflict(data,p.confirmation,conflict.recordId,conflict.choice);current(s);
    msg(r.queued?"両版を保全し、端末版を送信待ちに登録しました。まだ送信していません。":"両版を保全し、サーバー版を維持しました。この端末の記録は変更していません。");
   }else{
-   const data=p.initialize?await source(s):undefined;const r=await s.confirmReflection(data,p.confirmation);current(s);msg("受信確認を保存しました。出力可能 "+r.exportable+"件。"+(typeof previewImport==="function"&&typeof applyImport==="function"?"受信記録をこの端末に追加できます。":"JSONを保存し、通常の記録取り込みで追加してください。"));
+   const data=p.initialize?(ownerFixtureOnly?{schema_version:1,active:null,records:[],predictionTrials:[]}:await source(s)):undefined;const r=await s.confirmReflection(data,p.confirmation);current(s);msg("受信確認を保存しました。出力可能 "+r.exportable+"件。"+(typeof previewImport==="function"&&typeof applyImport==="function"?"受信記録をこの端末に追加できます。":"JSONを保存し、通常の記録取り込みで追加してください。"));
   }
  });
  button("cancel","確認を取り消す",async s=>{reset();current(s);msg("確認を取り消しました。");});

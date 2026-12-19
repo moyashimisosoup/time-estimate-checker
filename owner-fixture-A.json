@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "active": null,
+  "records": [
+    {
+      "id": "tec-owner-pilot-fixture-001",
+      "title": "【架空】同期検収 A",
+      "initialEstimateMs": 600000,
+      "estimateBasis": "elapsed",
+      "entryMode": "prospective",
+      "startAt": 1767312000000,
+      "plannedEndAt": 1767312600000,
+      "zone": "Asia/Tokyo",
+      "offset": -540,
+      "status": "completed",
+      "events": [
+        {
+          "type": "start",
+          "at": 1767312000000
+        },
+        {
+          "type": "complete",
+          "at": 1767312720000
+        }
+      ],
+      "qualityFlags": [],
+      "endAt": 1767312720000,
+      "wall": 720000,
+      "active": 720000,
+      "paused": 0
+    }
+  ],
+  "predictionTrials": []
+}
