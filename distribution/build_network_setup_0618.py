@@ -184,7 +184,10 @@ end;
     offer=json.loads(run(cmd+["check","--current-version","0.6.16","--confirm-network"],timeout=90))
     assert offer["version"]=="0.6.18" and offer["manifest"]["sha256"]==PUBLIC_MANIFEST
     downloaded=work/"public-0618"
-    run(cmd+["download","--version","0.6.18","--trusted-manifest-sha256",PUBLIC_MANIFEST,"--output",downloaded,"--confirm-network"],timeout=220)
+    run(cmd+["download","--version","0.6.18","--trusted-manifest-sha256",PUBLIC_MANIFEST,"--output",downloaded,"--confirm-network"],timeout=90,expected=2)
+    assert not downloaded.exists()
+    public_cmd=[install/"af-preview-feed.exe","--profile",target_profile,"--feed",feed]
+    run(public_cmd+["download","--version","0.6.18","--trusted-manifest-sha256",PUBLIC_MANIFEST,"--output",downloaded,"--confirm-network"],timeout=220)
     assert digest(downloaded/NAME)==PUBLIC_ZIP and digest(downloaded/"manifest.json")==PUBLIC_MANIFEST
     worker("rollback","--confirm");assert state()["active"]=="0.6.17" and state()["high_water"]==VERSION
     worker("rollback","--confirm");verify()
