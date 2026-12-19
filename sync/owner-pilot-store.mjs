@@ -1,25 +1,24 @@
-// Only the isolated two-device acceptance candidate uses this wrapper.
-// No unrelated records may be sent, returned, or overwritten.
+// Owner-only acceptance: two distinct immutable synthetic record IDs, no unrelated data.
 import {isOwnerFixture} from "./owner-pilot-fixture.mjs";
 import {hash} from "./protocol.mjs";
 const need=x=>{if(!x)throw Error("owner fixture scope rejected");};
 async function validEntry(e){
- need(e&&e.revision===1&&e.cursor===1&&e.recordId===e.record?.id&&isOwnerFixture(e.record)&&e.hash===await hash(e.record));
+ need(e&&e.revision===1&&[1,2].includes(e.cursor)&&e.recordId===e.record?.id&&isOwnerFixture(e.record)&&e.hash===await hash(e.record));
  return e;
 }
 export function ownerFixtureStore(store){
  async function pull(id,cursor,limit){
-  need(cursor===0||cursor===1);
-  // Always verify the complete one-record scope, even on a repeat pull from cursor 1.
+  need([0,1,2].includes(cursor)&&Number.isSafeInteger(limit)&&limit>=1);
+  // Check the complete two-record scope even on incremental/repeat pulls.
   const p=await store.pull(id,0,8);
-  need(p&&Array.isArray(p.changes)&&p.changes.length<=1&&p.cursor===p.changes.length&&p.hasMore===false&&cursor<=p.cursor);
-  if(p.changes.length)await validEntry(p.changes[0]);
-  return cursor===0?p:{changes:[],cursor:1,hasMore:false};
+  need(p&&Array.isArray(p.changes)&&p.changes.length<=2&&p.cursor===p.changes.length&&p.hasMore===false&&cursor<=p.cursor);
+  need(new Set(p.changes.map(e=>e.recordId)).size===p.changes.length);
+  for(let i=0;i<p.changes.length;i++){await validEntry(p.changes[i]);need(p.changes[i].cursor===i+1);}
+  const changes=p.changes.slice(cursor,cursor+limit),next=cursor+changes.length;
+  return {changes,cursor:next,hasMore:next<p.cursor};
  }
  async function push(id,op){
   need(op?.baseRevision===0&&op.recordId===op.record?.id&&isOwnerFixture(op.record));
-  // Scope must start empty or already contain precisely the fixed synthetic fixture.
-  // The DB CAS is still the authoritative atomic write boundary for competing devices.
   await pull(id,0,8);
   const r=await store.push(id,op);
   need(r&&["applied","identical","conflict"].includes(r.status));

@@ -28,11 +28,11 @@ try{
   if(u.pathname.endsWith("/logout"))return new Response(null,{status:204});
   throw Error("unexpected endpoint");
  }
- const store=archiveReferenceStore(core),handler=archiveFetch({core,archiveStore:store,verifyIdentity:async t=>t===token?{subject:A}:null});
+ const store=archiveReferenceStore(core),{ownerFixtureStore}=await import("../sync/owner-pilot-store.mjs"),handler=archiveFetch({core,archiveStore:ownerFixtureStore(store),verifyIdentity:async t=>t===token?{subject:A}:null});
  const {stagingEdgeRoute}=await import("../evaluation/supabase/edge-route.mjs"),route=stagingEdgeRoute(handler),base=url+"/functions/v1/tec-staging-sync/";
  const apiFetch=(u,i)=>{apiCalls++;const target=new URL(u);check(target.origin===url&&/^\/functions\/v1\/tec-staging-sync\/v3\/(push|pull)$/.test(target.pathname),"exact hosted function path");target.pathname=target.pathname.replace("/functions/v1","");return route(new Request(target,i));};
  const guardedFetch=ownerFixtureFetch(base,apiFetch);
- const db=await openOutbox(indexedDB,"pilot-browser-"+crypto.randomUUID());
+ const firstDbName="pilot-browser-"+crypto.randomUUID(),db=await openOutbox(indexedDB,firstDbName);
  const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:guardedFetch,now});
  $("historyToggle").click();$("deviceTransfer").open=true;$("restoreToggle").click();
  const patch=fixturePatch("A");patch.records.push({...structuredClone(patch.records[0]),id:"synthetic-unrelated",title:"【架空】送信対象外"});
@@ -88,7 +88,32 @@ try{
  check(localStorage.getItem(key)===conflictBefore&&JSON.stringify(JSON.parse(conflictBefore).active)===JSON.stringify(activeBefore),"conflict never mutates existing record or active");
  const priorCalls=apiCalls;r2("migration").click();await wait(()=>!r2("migration").disabled,"non-fixture outbound refused");check(r2("confirm").disabled&&apiCalls===priorCalls,"non-fixture data never sent");
  check(store.pull(A).changes.length===1&&isOwnerFixture(store.pull(A).changes[0].record),"server fixture unchanged");
- await panel2.dispose();db2.close();localStorage.removeItem(key);
+ // Restore the clean synthetic A snapshot for positive B test (test harness only).
+ await panel2.dispose();localStorage.setItem(key,JSON.stringify(after));
+ const reload=new Promise(r=>frame.onload=r);frame.src=root+"index.html?second-device-b";await reload;
+ const wb=frame.contentWindow,bd=wb.document,zb=id=>bd.getElementById(id);
+ const authB=supabaseAuthAdapter({createClient:wb.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:db2,archiveAdapter:archiveAdapter(wb.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:guardedFetch,now});
+ zb("historyToggle").click();zb("deviceTransfer").open=true;zb("restoreToggle").click();
+ const bFiles=new wb.DataTransfer();bFiles.items.add(new wb.File([JSON.stringify(fixturePatch("B"))],"owner-fixture-B.json",{type:"application/json"}));
+ zb("restoreFile").files=bFiles.files;zb("restoreFile").dispatchEvent(new wb.Event("change"));
+ await wait(()=>!zb("restoreApply").disabled,"independent B preview");zb("restoreApply").click();await wb.writerIdle();
+ const bBefore=localStorage.getItem(key);check(JSON.parse(bBefore).records.length===2&&JSON.stringify(JSON.parse(bBefore).active)===JSON.stringify(activeBefore),"B addition preserves active");
+ const pb=wb.connectLiveAuth(mountAuthPanel,mountOwner,authB),qb=s=>zb("liveAuthPanel").querySelector(s),ab=k=>qb('[data-auth="'+k+'"]'),rb=k=>zb("liveSyncReview").querySelector('[data-action="'+k+'"]');
+ qb("[data-address]").value=email;ab("request").click();await wait(()=>!qb("[data-code]").hidden&&!ab("verify").disabled,"B code");qb("[data-token]").value="123456";ab("verify").click();await wait(()=>rb("migration")&&!rb("migration").disabled,"B login");
+ rb("migration").click();await wait(()=>!rb("confirm").disabled,"B preview");rb("confirm").click();await wait(()=>!rb("sync").disabled,"B staged");rb("sync").click();await wait(()=>!rb("sync").disabled,"B push");check(store.pull(A).changes.length===2&&localStorage.getItem(key)===bBefore,"B pushed without local mutation");
+ await pb.dispose();db2.close();localStorage.setItem(key,before);
+ const returnLoad=new Promise(r=>frame.onload=r);frame.src=root+"index.html?first-device-return";await returnLoad;
+ const wa=frame.contentWindow,ad=wa.document,za=id=>ad.getElementById(id),dbA=await openOutbox(indexedDB,firstDbName);
+ const authA=supabaseAuthAdapter({createClient:wa.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox:dbA,archiveAdapter:archiveAdapter(wa.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:guardedFetch,now});
+ za("historyToggle").click();za("deviceTransfer").open=true;
+ const pa=wa.connectLiveAuth(mountAuthPanel,mountOwner,authA),qa=s=>za("liveAuthPanel").querySelector(s),aa=k=>qa('[data-auth="'+k+'"]'),ra=k=>za("liveSyncReview").querySelector('[data-action="'+k+'"]');
+ qa("[data-address]").value=email;aa("request").click();await wait(()=>!qa("[data-code]").hidden&&!aa("verify").disabled,"A return code");qa("[data-token]").value="123456";aa("verify").click();await wait(()=>ra("sync")&&!ra("sync").disabled,"A return login");
+ async function receiveA(){ra("sync").click();await wait(()=>!ra("sync").disabled,"A receive");ra("reflection").click();await wait(()=>!ra("confirm").disabled,"A reflection");ra("confirm").click();await wait(()=>!ra("direct-import").disabled,"A reflection confirmed");ra("direct-import").click();await wait(()=>!ra("direct-import").disabled,"A direct preview");}
+ await receiveA();check(!ra("confirm").disabled,"B received on A");ra("confirm").click();await wait(()=>!ra("direct-import").disabled,"A import B");
+ const aAfter=JSON.parse(localStorage.getItem(key));check(aAfter.records.length===3&&aAfter.records.some(x=>x.id===fixturePatch("B").records[0].id),"both fixtures plus pre-existing record");
+ for(const old of JSON.parse(before).records)check(wa.makeCore().importPlan({schema_version:1,active:null,records:[old]},aAfter.records).duplicate===1,"existing A record unchanged");
+ await receiveA();check(ra("confirm").disabled&&JSON.parse(localStorage.getItem(key)).records.length===3,"A repeat no duplicate");
+ await pa.dispose();dbA.close();localStorage.removeItem(key);
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
 </script>
