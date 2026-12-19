@@ -13,7 +13,7 @@ export function stagingActivation(readEnv,compose){
  const fallback={enabled:false,handler:disabled,close:async()=>{}};
  if(typeof readEnv!=="function"||typeof compose!=="function")return fallback;
  try{
-  if(readEnv("TEC_SYNC_ACTIVATION")!=="owner-pilot-fixture-v1")return fallback;
+  if(readEnv("TEC_SYNC_ACTIVATION")!=="owner-pilot-fixture-v2")return fallback;
   const projectUrl=provider(readEnv("SUPABASE_URL")),expected=provider(readEnv("TEC_SYNC_EXPECTED_PROJECT_URL"));
   need(projectUrl&&expected&&projectUrl===expected);
   const origins=JSON.parse(readEnv("TEC_SYNC_ALLOWED_ORIGINS")??"null");

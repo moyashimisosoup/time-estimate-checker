@@ -34,7 +34,8 @@ try{
  const pilot=ownerFixtureStore(store),owner=crypto.randomUUID(),other=crypto.randomUUID();
  const wrap=(variant)=>{const record=fixtureRecord(variant);return {archiveVersion:1,id:record.id,status:"completed",record,trial:null};};
  const pA=await makeOperation({deviceId:"device-A",opId:"fixture-A",baseRevision:0,record:wrap("A")},adapter.validate);
- const pB=await makeOperation({deviceId:"device-B",opId:"fixture-B",baseRevision:0,record:wrap("B")},adapter.validate);
+ const pB=await makeOperation({deviceId:"device-B",opId:"fixture-B",baseRevision:0,record:wrap("conflictA")},adapter.validate);
+ const independentB=await makeOperation({deviceId:"device-B",opId:"independent-B",baseRevision:0,record:wrap("B")},adapter.validate);
  assert.equal((await pilot.pull(owner,0,8)).changes.length,0);
  const written=await pilot.push(owner,pA);assert.equal(written.status,"applied");
  assert.deepEqual(await pilot.push(owner,pA),written);
@@ -42,11 +43,16 @@ try{
  assert.deepEqual((await pilot.pull(owner,0,8)).changes,[written.entry]);
  assert.deepEqual(await pilot.pull(owner,1,8),{changes:[],cursor:1,hasMore:false});
  assert.equal((await pilot.push(owner,pB)).status,"conflict");
- const overwrite=await makeOperation({deviceId:"device-B",opId:"overwrite",baseRevision:1,record:wrap("B")},adapter.validate);
+ const overwrite=await makeOperation({deviceId:"device-B",opId:"overwrite",baseRevision:1,record:wrap("conflictA")},adapter.validate);
  await assert.rejects(pilot.push(owner,overwrite),/scope rejected/);
  const nonFixture=await makeOperation({deviceId:"device-B",opId:"unrelated",baseRevision:0,record:unit("not a fixture")},adapter.validate);
  await assert.rejects(pilot.push(owner,nonFixture),/scope rejected/);
  assert.deepEqual((await pilot.pull(owner,0,8)).changes,[written.entry]);
+ const writtenB=await pilot.push(owner,independentB);assert.equal(writtenB.status,"applied");assert.deepEqual(await pilot.push(owner,independentB),writtenB);
+ assert.deepEqual(await pilot.pull(owner,1,8),{changes:[writtenB.entry],cursor:2,hasMore:false});
+ assert.deepEqual(await pilot.pull(owner,0,8),{changes:[written.entry,writtenB.entry],cursor:2,hasMore:false});
+ assert.deepEqual(await pilot.pull(owner,2,8),{changes:[],cursor:2,hasMore:false});
+ assert.deepEqual(await pilot.pull(owner,0,1),{changes:[written.entry],cursor:1,hasMore:true});
  assert.deepEqual(await pilot.pull(other,0,8),{changes:[],cursor:0,hasMore:false});
  // A non-pilot scope cannot be pulled or modified through this guarded store.
  await assert.rejects(pilot.pull(a,0,8),/scope rejected/);
