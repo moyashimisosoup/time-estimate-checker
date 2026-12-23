@@ -21,15 +21,16 @@
 プロジェクト名、アカウントのID、メールアドレス、キー、パスワードは、このリポジトリ、PR、会話、ログに書かない。
 
 ## 手順
-1. **変更前の読み取り（Dot）**：プロジェクトが稼働中であること、新規登録が無効であること、`tec_archive_runtime` が LOGIN なしであること、記録が0件であること、`tec-staging-sync` が無効版であることを確かめる。2026-12-13 の記録と違えば止める。
+1. **変更前の読み取り（Dot）**：プロジェクトが稼働中であること、新規登録が無効であること、アプリの利用者（Authentication → Users）の人数（12/13 時点では0人。本人の1人だけなら続行し、それ以外の利用者がいれば止める）、`tec_archive_runtime` が LOGIN なしであること、記録が0件であること、`tec-staging-sync` が無効版であることを確かめる。2026-12-13 の記録と違えば止める。
 2. **本人だけが行うもの**：
-   - Supabase の管理画面で、本人のアカウントを1つ用意する（12/13 時点では0件）。
+   - アプリにサインインする利用者を1人登録する（管理画面の Authentication → Users）。手順1で本人の利用者がすでに1人だけ登録されていれば、それを使い、追加しない。
+   - 管理画面に入るための Supabase アカウントは既存のものを使う。これはアプリの利用者とは別のもので、新しく作らない。
    - `tec_archive_runtime` のパスワード（32文字以上）を決め、対話式の `psql` で TLS verify-full を使い `\password tec_archive_runtime` で設定する。
    - 同じ値を Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` に入れる。SQL エディター、会話、コマンドの引数には書かない。
 3. **設定（Dot）**：`TEC_SYNC_ACTIVATION` 以外を先に入れる。
    - `TEC_SYNC_EXPECTED_PROJECT_URL`：試験用プロジェクトのURL。`SUPABASE_URL` と一致すること
    - `TEC_SYNC_ALLOWED_ORIGINS`：`["https://app038-tec-owner-staging.pages.dev","https://time-estimate-checker.local"]`
-   - `TEC_SYNC_ALLOWED_SUBJECT`：手順2のアカウントのUUIDを1つ（小文字）
+   - `TEC_SYNC_ALLOWED_SUBJECT`：手順2の利用者のUUIDを1つ（小文字）
    - `TEC_RUNTIME_DB_CA`：管理画面から取得したCA証明書（PEM）
 4. **配備と有効化（Dot）**：上の一式を `tec-staging-sync` に `verify_jwt=true` で配備し、まだ503であることを確かめる。次に `alter role tec_archive_runtime login;` を実行し、最後に `TEC_SYNC_ACTIVATION=owner-pilot-fixture-v2` を入れる。
 5. **確認（Dotと本人）**：
