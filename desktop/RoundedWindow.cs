@@ -373,11 +373,30 @@ internal class RoundedWindow : Form
         Region=new Region(shape);
         old?.Dispose();
     }
+    private void ReturnToScreen()
+    {
+        if(IsDisposed||WindowState!=FormWindowState.Normal)return;
+        var target=ReachableLocation(Bounds,Screen.AllScreens.Select(s=>s.WorkingArea).ToArray());
+        if(target!=Location)Location=target;
+    }
+    // Unchanged while every part is on some screen, including a window that spans two of them.
+    internal static Point ReachableLocation(Rectangle bounds,Rectangle[] areas)
+    {
+        static long Area(Rectangle r)=>(long)r.Width*r.Height;
+        if(areas.Length==0||areas.Sum(a=>Area(Rectangle.Intersect(a,bounds)))>=Area(bounds))return bounds.Location;
+        var centre=new Point(bounds.Left+bounds.Width/2,bounds.Top+bounds.Height/2);
+        double Distance(Rectangle a){double x=Math.Clamp(centre.X,a.Left,a.Right)-centre.X,y=Math.Clamp(centre.Y,a.Top,a.Bottom)-centre.Y;return x*x+y*y;}
+        var area=areas.OrderByDescending(a=>Area(Rectangle.Intersect(a,bounds))).ThenBy(Distance).First();
+        return new(Math.Clamp(bounds.Left,area.Left,Math.Max(area.Left,area.Right-bounds.Width)),
+            Math.Clamp(bounds.Top,area.Top,Math.Max(area.Top,area.Bottom-bounds.Height)));
+    }
     // A small border is reserved for native resize hit testing.
     protected override void WndProc(ref Message m)
     {
-        const int WM_NCHITTEST=0x84,HTCLIENT=1;
+        const int WM_NCHITTEST=0x84,HTCLIENT=1,WM_DISPLAYCHANGE=0x7E;
         base.WndProc(ref m);
+        // A monitor was unplugged or its size or arrangement changed. Wait until screens are re-read.
+        if(m.Msg==WM_DISPLAYCHANGE&&IsHandleCreated&&!IsDisposed)BeginInvoke(ReturnToScreen);
         if(m.Msg!=WM_NCHITTEST||m.Result!=(IntPtr)HTCLIENT||WindowState!=FormWindowState.Normal)return;
         var p=PointToClient(new Point(unchecked((short)(long)m.LParam),unchecked((short)((long)m.LParam>>16))));
         int edge=Math.Max(4,(int)Math.Round(5*DeviceDpi/96d));

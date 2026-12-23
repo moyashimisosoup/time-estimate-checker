@@ -658,6 +658,18 @@ internal sealed class TimerWindow : RoundedWindow
                 var oversized=RoundedWindow.LocatePalette(workArea,workArea,pal,gap);
                 if(!workArea.Contains(oversized)||oversized.Size!=pal)throw new InvalidOperationException("palette oversized fallback");
             }
+            var single=new[]{new Rectangle(0,0,1920,1040)};var pair=new[]{single[0],new Rectangle(1920,0,1600,860)};
+            foreach(var (start,areas,expected) in new[]{
+                (new Rectangle(1700,900,190,96),single,new Point(1700,900)),
+                (new Rectangle(1850,300,190,96),pair,new Point(1850,300)),
+                (new Rectangle(3200,700,280,184),single,new Point(1640,700)),
+                (new Rectangle(-1500,-400,280,184),single,new Point(0,0)),
+                (new Rectangle(2000,0,3000,3000),single,new Point(0,0))})
+                if(RoundedWindow.ReachableLocation(start,areas)!=expected)throw new InvalidOperationException("display change geometry "+start);
+            var home=Location;Location=new Point(-30000,-30000);
+            var changed=Message.Create(Handle,0x7E,IntPtr.Zero,IntPtr.Zero);WndProc(ref changed);await Task.Delay(200);
+            if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(Bounds)))throw new InvalidOperationException("window left unreachable after display change");
+            Location=home;
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             await OnlineUpdateFlow.SelfTestAsync();
