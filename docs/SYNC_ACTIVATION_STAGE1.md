@@ -5,6 +5,7 @@
 - 対象は既存の試験用 Supabase（Free・東京）だけ。
 - 本人アカウント1つと接続元2つだけを許可する。
 - **0件の受信で、認証済みの接続を確かめるところまで。**
+- 手順1〜4がすべて期待どおりに終わったあと、接続設定を入れた Safari 用ビルドを、既存のステージング（app038-tec-owner-staging）へ Dot が配備する（追加承認、2026-12-23）。
 
 範囲外：架空記録A・Bを含むすべての記録の送信、実記録、一般公開、有料化、プロジェクトの再開、新しいサービスの契約。必要になったら止めて本人に確認する。
 
@@ -40,7 +41,24 @@
    | 本人がサインインして受信（cursor 0） | 成功し、0件 |
 6. **読み戻し（Dot）**：記録が0件のままで、アカウントが1つだけであることを確かめる。結果を合否と日時だけで [PR #99](https://github.com/moyashimisosoup/time-estimate-checker/pull/99) に残す。
 
-手順5の本人の受信には、接続設定を入れた Safari 用ビルドが要る。`build-pilot.mjs` で2つのビルドを作り、`compare-pilot-builds.mjs` で照合してから、Safari 用だけを既存のステージングへ配備する。Cloudflare Access の遮断は維持する。
+手順5の本人の受信には、次の配備が要る。
+
+## Safari 用ステージングの配備（手順4のあと、手順5の受信の前）
+**開始条件**：手順1〜4がすべて期待どおり。1つでも違えば配備しない。
+
+1. `63c6dc3` を改行 LF のまま新しく取得し、`evaluation/supabase` で `npm ci --ignore-scripts --no-audit --no-fund` を実行する。
+2. リポジトリの外に、項目が4つだけの設定ファイルを Safari 用と Windows 用に作る。`frontendOrigin` だけが違う。
+   - `frontendOrigin`：上の接続元のどちらか（末尾の `/` なし）
+   - `projectUrl`：試験用プロジェクトのURL（末尾の `/` なし）
+   - `publishableKey`：公開用キー（`sb_publishable_` で始まるもの）。secret や service_role のキーは入れない
+   - `baseUrl`：`projectUrl` に `/functions/v1/tec-staging-sync/` を付けたもの
+3. それぞれ `node build-pilot.mjs --private-config <設定ファイル>` で作る。`pilot-dist` が残っていると止まるので、1回ごとにリポジトリの外へ移す。
+4. `node compare-pilot-builds.mjs <Safari用> <Windows用> https://app038-tec-owner-staging.pages.dev` を実行し、`enabled` が `true`、`fingerprint` が次の値と一致することを確かめる。違えば配備しない。
+   `26cf8934d8733b17c0cd66150ccd0cc94d4af935046a5e80e01eed52a2532ce0`
+5. 配備の前に、未認証の要求が Cloudflare Access のログインへ回されることを確かめる。Safari 用のフォルダーだけを既存のステージングへ配備し、同じ確認をもう一度行う。配備ごとの個別URLも遮断されていることを確かめる。遮断されていなければ、すぐに配備 `b923103e` へ戻す。
+6. Windows 用のフォルダーは照合にだけ使い、配布しない。設定ファイルと2つのフォルダーは公開の場所に置かない。
+
+戻し方：配備 `b923103e`（同期なしの v0.6.18）へ戻す。接続元は変えないので、Safari 側の記録は残る。
 
 ## 止まりやすい点
 - 接続先は `db.<プロジェクト>.supabase.co:5432` の直接接続。IPv6 の到達性が原因で失敗する可能性がある。失敗しても、プーラーへの切り替え、有料の IPv4、管理者用の接続情報で代用しない。止めて Claude に戻す。
@@ -49,6 +67,6 @@
 ## 止め方
 1. `TEC_SYNC_ACTIVATION` を削除し、503を確かめる。
 2. `alter role tec_archive_runtime nologin;`
-3. ステージングを設定 null のビルドへ戻す。
+3. ステージングを配備 `b923103e`（同期なし）へ戻す。
 
 記録、アカウント、保存領域は削除しない。確認が途中で失敗したときも、この順で止めてから原因を調べる。
