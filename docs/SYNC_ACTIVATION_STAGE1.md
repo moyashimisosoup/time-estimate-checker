@@ -24,10 +24,11 @@
 
 ## 手順
 1. **変更前の読み取り（Dot）**：プロジェクトが稼働中であること、新規登録が無効であること、アプリの利用者（Authentication → Users）の人数（12/13 時点では0人。本人の1人だけなら続行し、それ以外の利用者がいれば止める）、`tec_archive_runtime` が LOGIN なしであること、記録が0件であること、`tec-staging-sync` が無効版であることを確かめる。2026-12-13 の記録と違えば止める。
-2. **本人だけが行うもの**：
+2. **利用者の登録（本人の依頼で Dot が代行可、2026-12-23）と、パスワードの登録（本人だけ）**：
    - アプリにサインインする利用者を1人登録する（管理画面の Authentication → Users）。手順1で本人の利用者がすでに1人だけ登録されていれば、それを使い、追加しない。
+   - Dot が登録する場合は「Send invitation」で本人のメールアドレスへ1通だけ招待を送る。パスワードは作らず、入力もしない。新規登録は無効のままにし、設定を変えないと招待できないときは止めて報告する。本人が招待メールのリンクを開いたあと、利用者が1人で、メールが確認済みになったことを読み取る。
    - 管理画面に入るための Supabase アカウントは既存のものを使う。これはアプリの利用者とは別のもので、新しく作らない。
-   - `pwsh -NoProfile -File evaluation/supabase/set-runtime-password.ps1` でパスワードを作り、案内どおりに2か所へ貼り付ける。SQL エディターに入るのは SCRAM-SHA-256 の検証値だけで、`psql` の `\password` と同じくパスワードそのものは送らない。パスワードは Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` にだけ入る。ロールは LOGIN なしのまま変わらない。
+   - 本人だけが行う：`pwsh -NoProfile -File evaluation/supabase/set-runtime-password.ps1` でパスワードを作り、案内どおりに2か所へ貼り付ける。SQL エディターに入るのは SCRAM-SHA-256 の検証値だけで、`psql` の `\password` と同じくパスワードそのものは送らない。パスワードは Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` にだけ入る。ロールは LOGIN なしのまま変わらない。
 3. **設定（Dot）**：`TEC_SYNC_ACTIVATION` 以外を先に入れる。
    - `TEC_SYNC_EXPECTED_PROJECT_URL`：試験用プロジェクトのURL。`SUPABASE_URL` と一致すること
    - `TEC_SYNC_ALLOWED_ORIGINS`：`["https://app038-tec-owner-staging.pages.dev","https://time-estimate-checker.local"]`
