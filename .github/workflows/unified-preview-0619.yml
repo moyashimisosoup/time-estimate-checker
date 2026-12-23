@@ -55,6 +55,21 @@ jobs:
           node probe.mjs
           node build-pilot.mjs
           test "$(cat pilot-dist/pilot-runtime.json)" = null
+      - name: Prove that the Safari and Windows folders come from one candidate (synthetic configuration, no provider)
+        working-directory: evaluation/supabase
+        run: |
+          set -eu
+          mv pilot-dist "$RUNNER_TEMP/web-disabled"
+          make_pair() {
+            printf '{"frontendOrigin":"%s","projectUrl":"https://synthetic.supabase.co","publishableKey":"sb_publishable_synthetic0000","baseUrl":"https://synthetic.supabase.co/functions/v1/tec-staging-sync/"}' "$1" > "$RUNNER_TEMP/pair.json"
+            node build-pilot.mjs --private-config "$RUNNER_TEMP/pair.json"
+            mv pilot-dist "$RUNNER_TEMP/$2"
+          }
+          make_pair https://synthetic.example.com pair-safari
+          make_pair https://time-estimate-checker.local pair-windows
+          node compare-pilot-builds.mjs "$RUNNER_TEMP/pair-safari" "$RUNNER_TEMP/pair-windows" https://synthetic.example.com
+          node compare-pilot-builds.mjs "$RUNNER_TEMP/web-disabled" "$RUNNER_TEMP/web-disabled"
+          mv "$RUNNER_TEMP/web-disabled" pilot-dist
       - name: Exercise actual SDK with synthetic browser network
         run: python3 tests/outbox_browser.py pilot-bundle-browser.html
       - uses: actions/upload-artifact@v4
