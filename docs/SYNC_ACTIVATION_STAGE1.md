@@ -1,5 +1,7 @@
 # 同期の有効化 第1段階（Dotへの引き継ぎ）
 
+進み具合：手順1は合格（2026-12-23 18:37 JST、Dot の報告。変更なし）。次は手順2。
+
 2026-12-23 JST。本人の承認範囲は次のとおり。
 
 - 対象は既存の試験用 Supabase（Free・東京）だけ。
@@ -25,13 +27,13 @@
 2. **本人だけが行うもの**：
    - アプリにサインインする利用者を1人登録する（管理画面の Authentication → Users）。手順1で本人の利用者がすでに1人だけ登録されていれば、それを使い、追加しない。
    - 管理画面に入るための Supabase アカウントは既存のものを使う。これはアプリの利用者とは別のもので、新しく作らない。
-   - `tec_archive_runtime` のパスワード（32文字以上）を決め、対話式の `psql` で TLS verify-full を使い `\password tec_archive_runtime` で設定する。
-   - 同じ値を Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` に入れる。SQL エディター、会話、コマンドの引数には書かない。
+   - `pwsh -NoProfile -File evaluation/supabase/set-runtime-password.ps1` でパスワードを作り、案内どおりに2か所へ貼り付ける。SQL エディターに入るのは SCRAM-SHA-256 の検証値だけで、`psql` の `\password` と同じくパスワードそのものは送らない。パスワードは Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` にだけ入る。ロールは LOGIN なしのまま変わらない。
 3. **設定（Dot）**：`TEC_SYNC_ACTIVATION` 以外を先に入れる。
    - `TEC_SYNC_EXPECTED_PROJECT_URL`：試験用プロジェクトのURL。`SUPABASE_URL` と一致すること
    - `TEC_SYNC_ALLOWED_ORIGINS`：`["https://app038-tec-owner-staging.pages.dev","https://time-estimate-checker.local"]`
    - `TEC_SYNC_ALLOWED_SUBJECT`：手順2の利用者のUUIDを1つ（小文字）
    - `TEC_RUNTIME_DB_CA`：管理画面から取得したCA証明書（PEM）
+   - 確認メールの本文に数字のコード（`{{ .Token }}`）が入るかを読み取る。アプリはリンクではなく6〜10桁のコードでサインインする。入らない場合は、変更する前に本人へ報告する。
 4. **配備と有効化（Dot）**：上の一式を `tec-staging-sync` に `verify_jwt=true` で配備し、まだ503であることを確かめる。次に `alter role tec_archive_runtime login;` を実行し、最後に `TEC_SYNC_ACTIVATION=owner-pilot-fixture-v2` を入れる。
 5. **確認（Dotと本人）**：
    | 確認 | 期待する結果 |
