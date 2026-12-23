@@ -1,0 +1,54 @@
+# 同期の有効化 第1段階（Dotへの引き継ぎ）
+
+2026-12-23 JST。本人の承認範囲は次のとおり。
+
+- 対象は既存の試験用 Supabase（Free・東京）だけ。
+- 本人アカウント1つと接続元2つだけを許可する。
+- **0件の受信で、認証済みの接続を確かめるところまで。**
+
+範囲外：架空記録A・Bを含むすべての記録の送信、実記録、一般公開、有料化、プロジェクトの再開、新しいサービスの契約。必要になったら止めて本人に確認する。
+
+## 注意
+サーバーを有効にすると、A・Bの2件の送信もサーバー側では受け付ける状態になる。受信だけを許す設定はない。この段階では、画面の送信操作をしないことで「書き込みなし」を守る。確認が終わったら、手順6で件数が0のままであることを読み戻す。
+
+## 使うもの
+- コード：`63c6dc3`（全検証成功）。以後の変更はこの文書だけ。
+- サーバー一式：`node evaluation/supabase/edge-driver/build-edge-bundle.mjs <新しいフォルダー> --activation-candidate`
+- 照合用 SHA256：`index.ts` = `059bdf98af19822ae9a782d8f9d68809b2da029a6083c95ff90f8d5e48add9c0`、`gateway.mjs` = `8eb115f7f9b95a10c5d5d01abb045f064b95cc03bd07d0b9307e628b83531d14`、`deno.lock` = `bce2f06390f204cd600dfb4275e3f27887f305f117ba5fc94fd445c46448cbf6`
+- 接続元：`https://app038-tec-owner-staging.pages.dev` と `https://time-estimate-checker.local`
+
+プロジェクト名、アカウントのID、メールアドレス、キー、パスワードは、このリポジトリ、PR、会話、ログに書かない。
+
+## 手順
+1. **変更前の読み取り（Dot）**：プロジェクトが稼働中であること、新規登録が無効であること、`tec_archive_runtime` が LOGIN なしであること、記録が0件であること、`tec-staging-sync` が無効版であることを確かめる。2026-12-13 の記録と違えば止める。
+2. **本人だけが行うもの**：
+   - Supabase の管理画面で、本人のアカウントを1つ用意する（12/13 時点では0件）。
+   - `tec_archive_runtime` のパスワード（32文字以上）を決め、対話式の `psql` で TLS verify-full を使い `\password tec_archive_runtime` で設定する。
+   - 同じ値を Edge の秘密設定 `TEC_RUNTIME_DB_PASSWORD` に入れる。SQL エディター、会話、コマンドの引数には書かない。
+3. **設定（Dot）**：`TEC_SYNC_ACTIVATION` 以外を先に入れる。
+   - `TEC_SYNC_EXPECTED_PROJECT_URL`：試験用プロジェクトのURL。`SUPABASE_URL` と一致すること
+   - `TEC_SYNC_ALLOWED_ORIGINS`：`["https://app038-tec-owner-staging.pages.dev","https://time-estimate-checker.local"]`
+   - `TEC_SYNC_ALLOWED_SUBJECT`：手順2のアカウントのUUIDを1つ（小文字）
+   - `TEC_RUNTIME_DB_CA`：管理画面から取得したCA証明書（PEM）
+4. **配備と有効化（Dot）**：上の一式を `tec-staging-sync` に `verify_jwt=true` で配備し、まだ503であることを確かめる。次に `alter role tec_archive_runtime login;` を実行し、最後に `TEC_SYNC_ACTIVATION=owner-pilot-fixture-v2` を入れる。
+5. **確認（Dotと本人）**：
+   | 確認 | 期待する結果 |
+   |---|---|
+   | 未認証の要求 | 401 |
+   | 許可していない接続元からの要求 | 403 |
+   | 許可した接続元からの事前確認（OPTIONS） | 成功する。`verify_jwt` を外して通してはいけない |
+   | 本人がサインインして受信（cursor 0） | 成功し、0件 |
+6. **読み戻し（Dot）**：記録が0件のままで、アカウントが1つだけであることを確かめる。結果を合否と日時だけで [PR #99](https://github.com/moyashimisosoup/time-estimate-checker/pull/99) に残す。
+
+手順5の本人の受信には、接続設定を入れた Safari 用ビルドが要る。`build-pilot.mjs` で2つのビルドを作り、`compare-pilot-builds.mjs` で照合してから、Safari 用だけを既存のステージングへ配備する。Cloudflare Access の遮断は維持する。
+
+## 止まりやすい点
+- 接続先は `db.<プロジェクト>.supabase.co:5432` の直接接続。IPv6 の到達性が原因で失敗する可能性がある。失敗しても、プーラーへの切り替え、有料の IPv4、管理者用の接続情報で代用しない。止めて Claude に戻す。
+- 503 の本文が `staging_disabled` なら設定の不足か不一致、`staging_unavailable` なら起動後の処理の失敗。
+
+## 止め方
+1. `TEC_SYNC_ACTIVATION` を削除し、503を確かめる。
+2. `alter role tec_archive_runtime nologin;`
+3. ステージングを設定 null のビルドへ戻す。
+
+記録、アカウント、保存領域は削除しない。確認が途中で失敗したときも、この順で止めてから原因を調べる。
