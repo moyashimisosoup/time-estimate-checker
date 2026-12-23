@@ -1,7 +1,7 @@
 // Same browser pages as CI (tests/outbox_browser.py), one browser, isolated contexts, three at a time.
 // node tests/tools/run-browser-tests.mjs [page ...]
 import {createServer} from 'node:http';import {readFileSync} from 'node:fs';import {extname,join,normalize} from 'node:path';import {launch,root} from './browser.mjs';
-const all=['outbox','analysis','app','sync-review','live-sync','signed-session','auth-ui','worksets-view'],pages=process.argv.length>2?process.argv.slice(2):all;
+const all=['outbox','analysis','explore','app','sync-review','live-sync','signed-session','auth-ui','worksets-view'],pages=process.argv.length>2?process.argv.slice(2):all;
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json'};
 const b=await launch();let failed=0;
 async function run(name){

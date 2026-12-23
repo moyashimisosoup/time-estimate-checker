@@ -37,10 +37,10 @@ try{
  const synthetic=Array.from({length:10},(_,i)=>{const startAt=now+i*3600000,endAt=startAt+120000;return {id:"fixture"+i,title:"synthetic private",initialEstimateMs:60000,estimateBasis:"elapsed",entryMode:"prospective",startAt,plannedEndAt:startAt+60000,zone:"Asia/Tokyo",offset:-540,status:"completed",events:[{type:"start",at:startAt},{type:"complete",at:endAt}],qualityFlags:[],endAt,wall:120000,active:120000,paused:0};});
  w.localStorage.setItem(key,JSON.stringify({schema_version:1,active:null,records:synthetic}));
  w=await open();d=w.document;$("historyToggle").click();check(!$("historyPanel").hidden,"analysis");
- check($("ratio").textContent==="200%","metric");
+ check($("ratio").textContent==="2倍","metric");
  check($("calibrationCompare").querySelectorAll(".metric").length===2,"calibration comparison");
- check($("errorDistribution").textContent.includes("150%超")&&$("errorDistribution").textContent.includes("10件"),"distribution");
- check($("backtestOutput").querySelectorAll(".backtest-rows .analysis-row").length===4,"model comparison");
+ check($("errorDistribution").textContent.includes("1.5倍超")&&$("errorDistribution").textContent.includes("10件"),"distribution");
+ check($("backtestOutput").querySelectorAll(".backtest-rows .analysis-row").length===5,"model comparison");
  $("aiExportToggle").click();check(!$("aiExportPanel").hidden&&!$("aiIncludeNames").checked,"AI defaults");
  let exported;w.HTMLAnchorElement.prototype.click=function(){exported=w.fetch(this.href).then(r=>r.text());};
  $("aiPacket").click();const md=await exported;check(md.includes("作業001")&&!md.includes("synthetic private")&&md.includes("elapsed_ms"),"AI export");

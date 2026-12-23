@@ -20,6 +20,9 @@ jobs:
       - name: Test analysis workspace with real browser
         run: python3 tests/outbox_browser.py analysis-browser.html
 
+      - name: Explore charts and records in real Chrome
+        run: python3 tests/outbox_browser.py explore-browser.html
+
       - name: Exercise timer and analysis UI in real Chrome
         run: python3 tests/outbox_browser.py app-browser.html
 
