@@ -1,8 +1,8 @@
 // Optional login panel; provider and review are injected. No automatic login or sync.
 export function mountAuthPanel(root,{auth,connectReview}){
- if(!root||!["current","requestCode","verifyCode","refresh","signOut"].every(k=>typeof auth?.[k]==="function")||typeof connectReview!=="function")throw Error("auth UI adapters required");
+ if(!root||!["current","requestCode","acceptsCode","verifyCode","refresh","signOut"].every(k=>typeof auth?.[k]==="function")||typeof connectReview!=="function")throw Error("auth UI adapters required");
  if(auth.current())throw Error("start with a disconnected auth adapter");
- root.innerHTML='<h3>端末間同期（評価用）</h3><p class="history-note">ログインは任意です。計測だけならログイン不要です。登録済みメールアドレスに確認コードを送ります。</p><div data-email><label>メールアドレス<input data-address type="email" autocomplete="email" maxlength="254" placeholder="mail@example.com"></label><button type="button" data-auth="request">確認コードを送る</button></div><div data-code hidden><label>確認コード<input data-token type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="10" pattern="[0-9]{6,10}"></label><button type="button" data-auth="verify">ログイン</button><button type="button" data-auth="cancel">取り消す</button></div><div data-connected hidden><button type="button" data-auth="refresh">認証を更新</button></div><button type="button" data-auth="logout" hidden>ログアウト</button><p data-auth-status class="history-note" role="status" aria-live="polite"></p>';
+ root.innerHTML='<h3>端末間同期（評価用）</h3><p class="history-note">ログインは任意です。計測だけならログイン不要です。登録済みのメールアドレスに、ログイン用のメールを送ります。</p><div data-email><label>メールアドレス<input data-address type="email" autocomplete="email" maxlength="254" placeholder="mail@example.com"></label><button type="button" data-auth="request">ログイン用メールを送る</button></div><div data-code hidden><p class="history-note">メールのリンクは<strong>開かずに</strong>コピーして、下の欄に貼り付けてください。開くと、そのリンクは使えなくなります。数字のコードが届いた場合は、コードを入力してください。</p><label>メールのリンクまたはコード<input data-token type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="2048"></label><button type="button" data-auth="verify">ログイン</button><button type="button" data-auth="cancel">取り消す</button></div><div data-connected hidden><button type="button" data-auth="refresh">認証を更新</button></div><button type="button" data-auth="logout" hidden>ログアウト</button><p data-auth-status class="history-note" role="status" aria-live="polite"></p>';
  const q=s=>root.querySelector(s),address=q("[data-address]"),code=q("[data-token]"),status=q("[data-auth-status]");
  const buttons=Object.fromEntries(Array.from(root.querySelectorAll("[data-auth]"),b=>[b.dataset.auth,b]));
  const view=root.ownerDocument.defaultView;
@@ -44,10 +44,10 @@ export function mountAuthPanel(root,{auth,connectReview}){
  buttons.request.onclick=()=>{
   if(!address.value||!address.checkValidity()){address.reportValidity();return;}
   const value=address.value.trim();
-  void run(async g=>{await auth.requestCode(value);guard(g);phase="code";address.value="";msg("確認コードを入力してください。届かない場合はメール設定を確認してください。");});
+  void run(async g=>{await auth.requestCode(value);guard(g);phase="code";address.value="";msg("ログイン用のメールを送りました。届かない場合は、迷惑メールとアドレスを確認してください。");});
  };
  buttons.verify.onclick=()=>{
-  if(!/^[0-9]{6,10}$/.test(code.value.trim())){msg("数字6〜10桁の確認コードを入力してください。");return;}
+  if(!auth.acceptsCode(code.value)){msg("このアプリのログイン用リンクではありません。届いたメールのリンク全体、または数字のコードを貼り付けてください。");return;}
   const value=code.value.trim();code.value="";
   void run(async g=>{await auth.verifyCode(value);guard(g);phase="connected";msg("ログインしました。記録はまだ送信していません。");});
  };
