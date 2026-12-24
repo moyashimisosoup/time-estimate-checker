@@ -1,6 +1,6 @@
 # 同期の有効化 第1段階（Dotへの引き継ぎ）
 
-進み具合：手順1は合格（2026-12-23 18:37 JST、Dot の報告。変更なし）。次は手順2。
+進み具合：手順1は合格（2026-12-23 18:37 JST、Dot の報告。変更なし）。手順2も完了（2026-12-24、Dot の報告：利用者は本人1人で確認済み、新規登録は無効、`TEC_RUNTIME_DB_PASSWORD` の名前あり）。次は手順3。メールがリンクだけでも進めてよい（下の「メールのリンクでのサインイン」）。
 
 2026-12-23 JST。本人の承認範囲は次のとおり。
 
@@ -15,7 +15,7 @@
 サーバーを有効にすると、A・Bの2件の送信もサーバー側では受け付ける状態になる。受信だけを許す設定はない。この段階では、画面の送信操作をしないことで「書き込みなし」を守る。確認が終わったら、手順6で件数が0のままであることを読み戻す。
 
 ## 使うもの
-- コード：`63c6dc3`（全検証成功）。以後の変更はこの文書だけ。
+- コード：`31039cd`（メールのリンクの貼り付けに対応）。以後の変更はこの文書だけ。**手順4に入る前に、PR #99 のチェックがすべて成功していることを確かめる。** サーバー一式の内容は `63c6dc3` と同じ。
 - サーバー一式：`node evaluation/supabase/edge-driver/build-edge-bundle.mjs <新しいフォルダー> --activation-candidate`
 - 照合用 SHA256：`index.ts` = `059bdf98af19822ae9a782d8f9d68809b2da029a6083c95ff90f8d5e48add9c0`、`gateway.mjs` = `8eb115f7f9b95a10c5d5d01abb045f064b95cc03bd07d0b9307e628b83531d14`、`deno.lock` = `bce2f06390f204cd600dfb4275e3f27887f305f117ba5fc94fd445c46448cbf6`
 - 接続元：`https://app038-tec-owner-staging.pages.dev` と `https://time-estimate-checker.local`
@@ -34,7 +34,7 @@
    - `TEC_SYNC_ALLOWED_ORIGINS`：`["https://app038-tec-owner-staging.pages.dev","https://time-estimate-checker.local"]`
    - `TEC_SYNC_ALLOWED_SUBJECT`：手順2の利用者のUUIDを1つ（小文字）
    - `TEC_RUNTIME_DB_CA`：管理画面から取得したCA証明書（PEM）
-   - 確認メールの本文に数字のコード（`{{ .Token }}`）が入るかを読み取る。アプリはリンクではなく6〜10桁のコードでサインインする。入らない場合は、変更する前に本人へ報告する。
+   - 確認メールの本文は標準のまま使う。変更もカスタムSMTPの設定もしない。Magic Link の文面に標準のリンク（`{{ .ConfirmationURL }}`）が入っていることだけを読み取る。
 4. **配備と有効化（Dot）**：上の一式を `tec-staging-sync` に `verify_jwt=true` で配備し、まだ503であることを確かめる。次に `alter role tec_archive_runtime login;` を実行し、最後に `TEC_SYNC_ACTIVATION=owner-pilot-fixture-v2` を入れる。
 5. **確認（Dotと本人）**：
    | 確認 | 期待する結果 |
@@ -50,7 +50,7 @@
 ## Safari 用ステージングの配備（手順4のあと、手順5の受信の前）
 **開始条件**：手順1〜4がすべて期待どおり。1つでも違えば配備しない。
 
-1. `63c6dc3` を改行 LF のまま新しく取得し、`evaluation/supabase` で `npm ci --ignore-scripts --no-audit --no-fund` を実行する。
+1. `31039cd` を改行 LF のまま新しく取得し、`evaluation/supabase` で `npm ci --ignore-scripts --no-audit --no-fund` を実行する。
 2. リポジトリの外に、項目が4つだけの設定ファイルを Safari 用と Windows 用に作る。`frontendOrigin` だけが違う。
    - `frontendOrigin`：上の接続元のどちらか（末尾の `/` なし）
    - `projectUrl`：試験用プロジェクトのURL（末尾の `/` なし）
@@ -58,11 +58,22 @@
    - `baseUrl`：`projectUrl` に `/functions/v1/tec-staging-sync/` を付けたもの
 3. それぞれ `node build-pilot.mjs --private-config <設定ファイル>` で作る。`pilot-dist` が残っていると止まるので、1回ごとにリポジトリの外へ移す。
 4. `node compare-pilot-builds.mjs <Safari用> <Windows用> https://app038-tec-owner-staging.pages.dev` を実行し、`enabled` が `true`、`fingerprint` が次の値と一致することを確かめる。違えば配備しない。
-   `26cf8934d8733b17c0cd66150ccd0cc94d4af935046a5e80e01eed52a2532ce0`
+   `0ea7b51d333afb544c740efa2945ef4220eec0f64c7ab427e4c1fb469902e545`
 5. 配備の前に、未認証の要求が Cloudflare Access のログインへ回されることを確かめる。Safari 用のフォルダーだけを既存のステージングへ配備し、同じ確認をもう一度行う。配備ごとの個別URLも遮断されていることを確かめる。遮断されていなければ、すぐに配備 `b923103e` へ戻す。
 6. Windows 用のフォルダーは照合にだけ使い、配布しない。設定ファイルと2つのフォルダーは公開の場所に置かない。
 
 戻し方：配備 `b923103e`（同期なしの v0.6.18）へ戻す。接続元は変えないので、Safari 側の記録は残る。
+
+## メールのリンクでのサインイン（本人、手順5）
+無料プランの標準メールは文面を変えられず、リンクだけが届く。アプリは、リンクを開かずに貼り付ける方式に対応した。
+
+1. アプリでメールアドレスを入れ、「ログイン用メールを送る」を押す。
+2. 届いたメールのリンクを**開かずに**コピーし、アプリの欄に貼り付けて「ログイン」を押す。
+3. 「状態を確認」を押し、「未送信 0件」であることを見てから「同期を実行」を押す。未送信が0件なら受信だけが行われる。0件でなければ押さずに止める。「この端末の記録を確認」と「確認して確定」は、送信待ちを作る操作なので押さない。
+
+- リンクは1回だけ使え、開くと使えなくなる。iPhone の標準の「メール」は、長押しのプレビューでページを読み込み、リンクを使ってしまうおそれがある。Gmail アプリか、PC のメール画面でコピーするほうが安全。
+- 標準のメールは1時間に送れる数が少ない。失敗しても続けて送らず、間をあける。
+- リンクはログインの鍵と同じなので、Dot にも Claude にも貼らない。
 
 ## 止まりやすい点
 - 接続先は `db.<プロジェクト>.supabase.co:5432` の直接接続。IPv6 の到達性が原因で失敗する可能性がある。失敗しても、プーラーへの切り替え、有料の IPv4、管理者用の接続情報で代用しない。止めて Claude に戻す。
