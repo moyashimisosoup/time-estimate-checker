@@ -9,6 +9,9 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
+      # The private build uses LF. A converted checkout would be a different candidate.
+      - name: Keep the reviewed line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -41,6 +44,7 @@ jobs:
             if ($digest -ne $field.Value) { throw "Asset mismatch: $($field.Name)" }
           }
           if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Unexpected configuration' }
+          if ([IO.File]::ReadAllText("$assets/index.html").Contains("`r")) { throw 'Line endings changed; this package cannot match the private build' }
       - name: Actual WebView2 smoke with local SDK and disabled authentication
         shell: pwsh
         run: |
