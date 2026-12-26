@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {generateKeyPairSync,sign} from "node:crypto";
 import {signInCredential,supabaseAuthAdapter} from "../sync/supabase-auth.mjs";
+import {pendingLogin} from "../sync/auth-panel.mjs";
 const A="11111111-1111-4111-8111-111111111111",B="22222222-2222-4222-8222-222222222222",projectUrl="https://synthetic.supabase.co",issuer=projectUrl+"/auth/v1",now=2000000000;
 const pair=generateKeyPairSync("ec",{namedCurve:"P-256"}),jwk={...pair.publicKey.export({format:"jwk"}),alg:"ES256",kid:"test"};
 const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -77,6 +78,24 @@ test("a pasted sign-in link is read as text and bound to the requested address",
  const other=fixture();other.setMail("someone@example.invalid");await other.adapter.requestCode("synthetic@example.invalid");
  await assert.rejects(other.adapter.verifyCode(value),/authentication operation failed/);
  assert.equal(other.adapter.current(),null);assert.equal(other.map.size,0);assert.equal(other.calls.at(-1)[0],"logout");
+});
+test("a reloaded page resumes the sent mail without another one, and a failed try keeps only the address",async()=>{
+ const f=fixture(),a=f.adapter,value=link("token="+hash+"&type=magiclink");
+ assert.throws(()=>a.resumeCode("not-an-address"));a.resumeCode("synthetic@example.invalid");assert.equal(f.calls.length,0,"nothing sent");
+ f.setUser(B);await assert.rejects(a.verifyCode(value),/authentication operation failed/);assert.equal(a.current(),null);
+ f.setUser(A);const s=await a.verifyCode(value);assert.equal(a.current(),s);assert(!f.calls.some(c=>c[0]==="otp"));
+ assert.throws(()=>a.resumeCode("synthetic@example.invalid"),/sign out/);
+ const other=fixture();other.setMail("someone@example.invalid");other.adapter.resumeCode("synthetic@example.invalid");
+ await assert.rejects(other.adapter.verifyCode(value),/authentication operation failed/);
+ const left=fixture();left.adapter.resumeCode("synthetic@example.invalid");await left.adapter.signOut();await assert.rejects(left.adapter.verifyCode(value),/request a code/);
+});
+test("the pending login holds only an address and a time, and expires",()=>{
+ const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};let t=1000000;
+ const p=pendingLogin({storage,now:()=>t});assert.equal(p.load(),null);p.save("synthetic@example.invalid");
+ assert.deepEqual(Object.keys(JSON.parse([...m.values()][0])),["email","sentAt"]);t+=3599999;assert.equal(p.load().email,"synthetic@example.invalid");
+ t+=1;assert.equal(p.load(),null);assert.equal(m.size,0);
+ for(const bad of ["5","{}","broken",'{"email":1,"sentAt":1}','{"email":"x@example.invalid","sentAt":99999999999999}']){m.set("time-estimate-checker.sync-login-pending.v1",bad);assert.equal(p.load(),null);}
+ const denied=pendingLogin({storage:{getItem(){throw Error();},setItem(){throw Error();},removeItem(){throw Error();}}});denied.save("x");assert.equal(denied.load(),null);denied.clear();
 });
 test("links from other places or of other kinds are refused before any request",()=>{
  const good="token="+hash+"&type=magiclink";

@@ -65,14 +65,20 @@ export function supabaseAuthAdapter({createClient,projectUrl,publishableKey,base
     const r=await auth.signInWithOtp({email:address,options:{shouldCreateUser:false}});guard(g);ok(!r?.error,"code request rejected");email=address;
    });
   },
+  // Return to an already sent mail after a page reload. Sends nothing; the link stays bound to this address.
+  resumeCode(address){
+   ok(emailValid(address)&&!subject&&!controller.current()&&!active&&!closing,"sign out before resuming");
+   email=address;
+  },
   acceptsCode:value=>signInCredential(value,project.origin)!==null,
   async verifyCode(value){
    const credential=signInCredential(value,project.origin);
    ok(credential&&email&&!subject,"request a code first");
    return run(async g=>{
-    try{return await bind(await auth.verifyOtp(credential.token?{email,token:credential.token,type:"email"}:{token_hash:credential.token_hash,type:"email"}),g,null,null,credential.token?null:email);}
-    catch(e){if(g===generation){localClear();await revoke();}throw e;}
-    finally{email=null;}
+    const address=email;
+    try{const s=await bind(await auth.verifyOtp(credential.token?{email,token:credential.token,type:"email"}:{token_hash:credential.token_hash,type:"email"}),g,null,null,credential.token?null:email);email=null;return s;}
+    // Keep only the address, so that a lost connection does not cost another mail.
+    catch(e){if(g===generation){localClear();await revoke();if(g===generation)email=address;}throw e;}
    });
   },
   async refresh(){

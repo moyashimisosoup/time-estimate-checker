@@ -1,0 +1,115 @@
+<!doctype html><meta charset="utf-8"><title>Stage 2 two-device rehearsal (synthetic only)</title><iframe id="app" style="width:375px;height:780px"></iframe><script type="module">
+// Follows docs/SYNC_STAGE2_PLAN.md through the real screens and the actual SDK. No provider is contacted.
+const check=(v,m)=>{if(!v)throw Error(m);};
+const root="../evaluation/supabase/pilot-dist/",key="time-estimate-checker.v1",frame=document.querySelector("#app");
+let step="start";
+try{
+ const [{supabaseAuthAdapter},{archiveAdapter},{openOutbox},{browserSessionFence},{mountAuthPanel,pendingLogin},{mountSyncReview},{fixtureRecord},{ownerFixtureFetch,returnToLogin}]=await Promise.all(["sync/supabase-auth","sync/archive","sync/outbox","sync/session-fence","sync/auth-panel","sync/review-panel","sync/owner-pilot-fixture","pilot-entry"].map(n=>import(root+n+".mjs")));
+ const {archiveReferenceStore,archiveFetch}=await import("../sync/archive-wire.mjs"),{ownerFixtureStore}=await import("../sync/owner-pilot-store.mjs"),{stagingEdgeRoute}=await import("../evaluation/supabase/edge-route.mjs");
+ const wait=async(fn,m)=>{for(let i=0;i<600;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
+ const load=async q=>{const p=new Promise(r=>frame.onload=r);frame.src=root+"index.html?"+q;await p;return frame.contentWindow;};
+ localStorage.removeItem(key);const core=(await load("core")).makeCore();
+ const A="11111111-1111-4111-8111-111111111111",email="fixture@example.invalid",url="https://synthetic.supabase.co",issuer=url+"/auth/v1",base=url+"/functions/v1/tec-staging-sync/",now=()=>Math.floor(Date.now()/1000);
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]),jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),alg:"ES256",kid:"fixture"};
+ const enc=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),json=x=>enc(new TextEncoder().encode(JSON.stringify(x)));
+ const user={id:A,aud:"authenticated",role:"authenticated",email,app_metadata:{},user_metadata:{},created_at:new Date().toISOString()},reply=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{"Content-Type":"application/json"}});
+ let serial=0,mails=0,hash=null,network="ok",applied=0;const tokens=new Set();
+ async function issue(){const body=json({alg:"ES256",kid:"fixture"})+"."+json({iss:issuer,aud:"authenticated",sub:A,iat:now(),exp:now()+300,role:"authenticated",session_id:A,jti:"fixture-"+(++serial)}),t=body+"."+enc(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(body))));tokens.add(t);return {access_token:t,token_type:"bearer",expires_in:300,expires_at:now()+300,refresh_token:"synthetic-refresh-"+serial,user};}
+ async function providerFetch(input,init){
+  if(network==="offline")throw new TypeError("offline");
+  const req=new Request(input,init),u=new URL(req.url);check(u.origin===url&&req.redirect==="error","pinned HTTP");
+  if(u.pathname.endsWith("/jwks.json"))return reply({keys:[jwk]});
+  if(u.pathname.endsWith("/otp")){const b=await req.json();check(b.email===email&&b.create_user===false,"mail request");mails++;hash="ab12".repeat(13)+String(1000+mails);return reply({});}
+  if(u.pathname.endsWith("/verify")){const b=await req.json();if(!hash||b.token_hash!==hash)return reply({code:403,error_code:"otp_expired",msg:"expired"},403);hash=null;return reply(await issue());}
+  if(u.pathname.endsWith("/user"))return reply(user);
+  if(u.pathname.endsWith("/logout"))return new Response(null,{status:204});
+  throw Error("unexpected endpoint");
+ }
+ const link=()=>url+"/auth/v1/verify?token="+hash+"&type=magiclink&redirect_to=http://localhost:3000";
+ const store=archiveReferenceStore(core),route=stagingEdgeRoute(archiveFetch({core,archiveStore:ownerFixtureStore(store),verifyIdentity:async t=>tokens.has(t)?{subject:A}:null}));
+ const apiFetch=async(u,i)=>{
+  if(network==="offline")throw new TypeError("offline");
+  const target=new URL(u);target.pathname=target.pathname.replace("/functions/v1","");const r=await route(new Request(target,i));
+  if(target.pathname.endsWith("/push"))applied++;
+  if(network==="lost-response")throw new TypeError("response lost");
+  return r;
+ };
+ const server=()=>store.pull(A).changes;
+ // Two independent devices share only this page's origin; each has its own records, outbox and login state.
+ const device=name=>({name,live:null,db:"stage2-"+name+"-"+crypto.randomUUID(),pending:"stage2-pending-"+name});
+ async function open(dev){
+  dev.live===null?localStorage.removeItem(key):localStorage.setItem(key,dev.live);
+  const w=await load(dev.name+"-"+Math.random()),$=id=>w.document.getElementById(id),outbox=await openOutbox(indexedDB,dev.db),pending=pendingLogin({storage:localStorage,key:dev.pending});
+  const auth=supabaseAuthAdapter({createClient:w.supabase.createClient,projectUrl:url,publishableKey:"sb_publishable_synthetic_only",baseUrl:base,outbox,archiveAdapter:archiveAdapter(w.makeCore()),sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:ownerFixtureFetch(base,apiFetch),now});
+  const waiting=pending.load();
+  const panel=w.connectLiveAuth((r,o)=>mountAuthPanel(r,{...o,pending}),(r,o)=>mountSyncReview(r,{...o,ownerFixtureOnly:true}),auth);
+  const returned=returnToLogin(waiting,{doc:w.document});
+  const q=s=>$("liveAuthPanel").querySelector(s),b=k=>q('[data-auth="'+k+'"]'),r=k=>$("liveSyncReview").querySelector('[data-action="'+k+'"]');
+  const state=()=>JSON.parse(localStorage.getItem(key)),said=()=>$("liveSyncReview").querySelector("[data-status]").textContent;
+  const press=async k=>{r(k).click();await wait(()=>!r("refresh").disabled,dev.name+" "+k);return said();};
+  const show=()=>{if($("historyPanel").hidden)$("historyToggle").click();$("deviceTransfer").open=true;};
+  // A reload drops memory only: no dispose, no logout, exactly like a discarded tab.
+  const reload=()=>{dev.live=localStorage.getItem(key);outbox.close();return open(dev);};
+  const close=async()=>{dev.live=localStorage.getItem(key);await panel.dispose();outbox.close();};
+  const paste=async()=>{q("[data-token]").value=link();b("verify").click();await wait(()=>r("sync")&&!r("sync").disabled,dev.name+" login");};
+  return {w,$,q,b,r,auth,state,said,press,show,reload,close,paste,returned};
+ }
+ async function own(d,title){d.$("title").value=title+"の既存";d.$("form").requestSubmit();await d.w.writerIdle();d.$("finish").click();await d.w.writerIdle();d.$("again").click();d.$("title").value=title+"で計測中";d.$("form").requestSubmit();await d.w.writerIdle();const s=d.state();check(s.records.length===1&&s.active,"own history and running timer");return {record:JSON.stringify(s.records[0]),active:JSON.stringify(s.active)};}
+ const intact=(d,o)=>{const s=d.state();return JSON.stringify(s.active)===o.active&&JSON.stringify(s.records.find(r=>r.id===JSON.parse(o.record).id))===o.record;};
+ const ids=d=>d.state().records.map(r=>r.id).sort().join(),FA=fixtureRecord("A").id,FB=fixtureRecord("B").id;
+ // Follow only the button that the screen names, so that the guidance itself is tested.
+ async function follow(d,label,k){check(d.said().endsWith("次は「"+label+"」です。")&&d.r(k).style.boxShadow!=="","guided to "+label);return d.press(k);}
+ async function send(d,v){check((await d.press("fixture-"+v)).includes("追加 1件"),"prepare "+v);await follow(d,"確認して確定","confirm");check((await follow(d,"この端末の記録を確認","migration")).includes("送信待ちに追加 1件"),"only the fixture is queued");await follow(d,"確認して確定","confirm");check(d.said().includes("次は「同期を実行」"),"guided to sync");}
+ async function receive(d){await d.press("sync");await d.press("reflection");await follow(d,"確認して確定","confirm");return follow(d,"受信記録をこの端末に追加","direct-import");}
+
+ step="iPhone: login survives a reload with one mail";
+ const phone=device("phone"),windows=device("windows"),third=device("third");
+ let p=await open(phone);check(!p.returned&&p.$("historyPanel").hidden,"no detour without a pending login");
+ const phoneOwn=await own(p,"【架空】iPhone");p.show();
+ p.q("[data-address]").value=email;network="offline";p.b("request").click();await wait(()=>p.q("[data-auth-status]").textContent.includes("メールを送れませんでした"),"mail failure explained");
+ check(p.q("[data-address]").value===email&&!p.q("[data-email]").hidden,"address kept after a failed request");
+ network="ok";p.b("request").click();await wait(()=>!p.q("[data-code]").hidden&&!p.b("verify").disabled,"mail sent");
+ p=await p.reload();
+ check(p.returned&&!p.$("historyPanel").hidden&&p.$("deviceTransfer").open&&!p.q("[data-code]").hidden&&p.q("[data-auth-status]").textContent.includes("ログインの続き"),"reload returns to the link field");
+ check(!localStorage.getItem(phone.pending).includes("token")&&!localStorage.getItem(phone.pending).includes(hash),"no link stored");
+ network="offline";p.q("[data-token]").value=link();p.b("verify").click();await wait(()=>p.q("[data-auth-status]").textContent.includes("もう一度貼り付けて"),"offline login explained");
+ check(!p.q("[data-code]").hidden&&p.auth.current()===null,"offline login can be retried");network="ok";
+ await p.paste();check(mails===1&&localStorage.getItem(phone.pending)===null,"one mail, address forgotten after login");
+ check(server().length===0&&intact(p,phoneOwn),"login sends nothing");
+
+ step="iPhone: A with a lost connection and a lost response";
+ await send(p,"A");check(server().length===0,"staging sends nothing");
+ network="offline";check((await p.press("sync")).includes("未送信 1件はこの端末に残っています"),"offline explained");check(server().length===0,"nothing arrived");
+ network="lost-response";check((await p.press("sync")).includes("未送信 1件"),"lost response keeps the queue");check(server().length===1&&applied===1,"server already has A");
+ network="ok";check((await p.press("sync")).startsWith("未送信 0件・競合 0件・確認済み 1件"),"retry settles");check(server().length===1&&applied===2,"retry is not a duplicate");
+ check(intact(p,phoneOwn),"iPhone history and timer unchanged");await p.close();
+
+ step="Windows: receives A, sends B";
+ let v=await open(windows);const windowsOwn=await own(v,"【架空】Windows");v.show();
+ v.q("[data-address]").value=email;v.b("request").click();await wait(()=>!v.q("[data-code]").hidden&&!v.b("verify").disabled,"second mail");await v.paste();
+ check((await receive(v)).includes("追加 1件"),"A offered");check(!ids(v).includes(FA),"preview writes nothing");await v.press("confirm");
+ check(ids(v).includes(FA)&&v.state().records.length===2&&intact(v,windowsOwn),"A added on Windows only");
+ await send(v,"B");await v.press("sync");check(server().map(e=>e.recordId).join()===[FA,FB].join(),"A and B on the server");
+ const both=ids(v);await receive(v);check(v.r("confirm").disabled&&ids(v)===both,"Windows repeat adds nothing");
+ step="Windows: same ID with different content";
+ const conflict=await v.press("fixture-conflictA");check(conflict.includes("追加 0件")&&conflict.includes("競合（変更しない） 1件")&&v.r("confirm").disabled&&ids(v)===both,"no overwrite");
+ check(v.state().records.find(r=>r.id===FA).title===fixtureRecord("A").title&&intact(v,windowsOwn),"A and own data unchanged");await v.close();
+
+ step="iPhone: receives B after signing in again";
+ p=await open(phone);p.show();
+ p.q("[data-address]").value=email;p.b("request").click();await wait(()=>!p.q("[data-code]").hidden&&!p.b("verify").disabled,"third mail");
+ p.b("cancel").click();await wait(()=>!p.q("[data-email]").hidden&&!p.b("resume").disabled,"cancelled");check(localStorage.getItem(phone.pending)===null,"cancel forgets the address");
+ p.q("[data-address]").value=email;p.b("resume").click();check(!p.q("[data-code]").hidden&&mails===3,"continue without another mail");await p.paste();
+ check((await receive(p)).includes("追加 1件"),"B offered");await p.press("confirm");
+ check([FA,FB].every(x=>ids(p).includes(x))&&p.state().records.length===3&&intact(p,phoneOwn),"both fixtures on iPhone");
+ const phoneAll=ids(p);await receive(p);check(p.r("confirm").disabled&&ids(p)===phoneAll,"iPhone repeat adds nothing");await p.close();
+
+ step="Fresh profile: server keeps the first A";
+ const t=await open(third);t.show();t.q("[data-address]").value=email;t.b("request").click();await wait(()=>!t.q("[data-code]").hidden&&!t.b("verify").disabled,"fourth mail");await t.paste();
+ await send(t,"conflictA");check((await t.press("sync")).includes("競合 1件"),"server conflict reported");
+ check(server().length===2&&server()[0].record.record.title===fixtureRecord("A").title,"server not overwritten");
+ check(t.state().records.length===1&&t.state().records[0].title===fixtureRecord("conflictA").title,"local version kept");await t.close();
+ localStorage.removeItem(key);
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: ["+step+"] "+e.message});}
+</script>

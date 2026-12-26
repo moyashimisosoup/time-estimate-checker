@@ -44,9 +44,9 @@ internal static class Program
                     || !Directory.Exists(expected) || (File.GetAttributes(expected) & FileAttributes.ReparsePoint) != 0) return 2;
             }
             root = smoke ? Path.Combine(Path.GetTempPath(), "TimeEstimateChecker-smoke-" + Guid.NewGuid().ToString("N"))
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimeEstimateChecker", "data");
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CloudPilotPolicy.Profile, "data");
         }
-        using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : ""), out bool first);
+        using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : CloudPilotPolicy.SyncPilot ? "-syncpilot" : ""), out bool first);
         if (!first)
         {
             if (!smoke) MessageBox.Show("すでに起動しています。", "時間の見積もりの甘さチェッカー");
@@ -165,7 +165,7 @@ internal sealed class TimerWindow : RoundedWindow
     }
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, string smokeMode) : base("時間チェッカー")
+    public TimerWindow(string root, string smokeMode) : base(CloudPilotPolicy.SyncPilot ? "同期試験" : "時間チェッカー")
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
@@ -176,7 +176,7 @@ internal sealed class TimerWindow : RoundedWindow
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         if(UsesLayout)runPlacement=placementStore.Load();
-        Text = "時間の見積もりの甘さチェッカー";
+        Text = (CloudPilotPolicy.SyncPilot ? "【同期試験】" : "") + "時間の見積もりの甘さチェッカー";
         // The same original multi-size icon is embedded in the EXE and the live tray.
         // The notification icon does not introduce background/close-to-tray behavior.
         using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)

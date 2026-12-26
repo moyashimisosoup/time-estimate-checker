@@ -72,6 +72,8 @@ jobs:
           mv "$RUNNER_TEMP/web-disabled" pilot-dist
       - name: Exercise actual SDK with synthetic browser network
         run: python3 tests/outbox_browser.py pilot-bundle-browser.html
+      - name: Rehearse stage 2 on two synthetic devices, with reloads, lost connections and conflicts
+        run: python3 tests/outbox_browser.py stage2-rehearsal-browser.html
       - uses: actions/upload-artifact@v4
         with:
           name: tec-unified-web-0619

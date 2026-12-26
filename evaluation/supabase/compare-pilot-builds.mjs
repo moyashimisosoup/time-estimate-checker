@@ -8,7 +8,7 @@ import {fileURLToPath} from "node:url";
 export const WINDOWS_ORIGIN="https://time-estimate-checker.local";
 const CONFIG=["pilot-config.mjs","pilot-runtime.json"],KEYS=["frontendOrigin","projectUrl","publishableKey","baseUrl"];
 const need=(x,m)=>{if(!x)throw Error(m);},sha=b=>createHash("sha256").update(b).digest("hex");
-function read(dir){
+export function read(dir){
  const files=new Map(),walk=d=>{for(const n of readdirSync(d)){const p=join(d,n),s=lstatSync(p);need(!s.isSymbolicLink(),"link in build folder");if(s.isDirectory())walk(p);else files.set(relative(dir,p).split(sep).join("/"),readFileSync(p));}};walk(dir);
  need(files.has("MANIFEST.json"),"MANIFEST.json missing");const m=JSON.parse(files.get("MANIFEST.json"));
  need(m.kind==="tec-isolated-pilot"&&m.files&&typeof m.files==="object","not a pilot build");
@@ -21,6 +21,7 @@ function read(dir){
  need(config===null||Object.keys(config).sort().join()===[...KEYS].sort().join(),"unexpected configuration fields");
  return {files,manifest:m,config,listed};
 }
+export const CONFIG_FILES=CONFIG;
 export function comparePilotBuilds(safariDir,windowsDir,safariOrigin){
  const a=read(safariDir),b=read(windowsDir);
  need(a.manifest.sdk===b.manifest.sdk&&a.listed.join()===b.listed.join(),"different SDK or file list");

@@ -3,9 +3,17 @@ import {archiveAdapter} from "./sync/archive.mjs";
 import {openOutbox} from "./sync/outbox.mjs";
 import {browserSessionFence} from "./sync/session-fence.mjs";
 import {supabaseAuthAdapter} from "./sync/supabase-auth.mjs";
-import {mountAuthPanel} from "./sync/auth-panel.mjs";
+import {mountAuthPanel,pendingLogin} from "./sync/auth-panel.mjs";
 import {mountSyncReview} from "./sync/review-panel.mjs";
 import {isOwnerFixture} from "./sync/owner-pilot-fixture.mjs";
+// iPhone may reload this page while the owner is reading the mail. Bring them back to the link field.
+export function returnToLogin(waiting,{doc=document,desktop=false,now=Date.now()}={}){
+ if(!waiting||now-waiting.sentAt>900000)return false;
+ const at=id=>doc.getElementById(id);
+ if(!desktop&&at("historyPanel").hidden)at("historyToggle").click();
+ at("deviceTransfer").open=true;at("liveAuthPanel").scrollIntoView({block:"center"});
+ return true;
+}
 export function ownerFixtureFetch(baseUrl,fetcher=globalThis.fetch){
  return async(url,init)=>{
   const endpoint=new URL(url).href,body=JSON.parse(init.body);
@@ -28,8 +36,10 @@ async function start(){
   const adapter=archiveAdapter(window.makeCore());
  const restricted={...adapter,validate(unit){if(!isOwnerFixture(unit))throw Error("synthetic fixture required");adapter.validate(unit);}};
  const auth=supabaseAuthAdapter({createClient:window.supabase.createClient,projectUrl:config.projectUrl,publishableKey:config.publishableKey,baseUrl:config.baseUrl,outbox:db,archiveAdapter:restricted,apiFetch:ownerFixtureFetch(config.baseUrl),sessionFence:browserSessionFence({storage:localStorage,eventTarget:window})});
-  const panel=window.connectLiveAuth(mountAuthPanel,(root,opts)=>mountSyncReview(root,{...opts,ownerFixtureOnly:true}),auth);
+  const pending=pendingLogin({storage:localStorage}),waiting=pending.load();
+  const panel=window.connectLiveAuth((root,opts)=>mountAuthPanel(root,{...opts,pending}),(root,opts)=>mountSyncReview(root,{...opts,ownerFixtureOnly:true}),auth);
   window.addEventListener("storage",()=>panel.invalidate());
+  returnToLogin(waiting,{desktop:window.tecDesktopDual===true});
  }catch(e){db.close();throw e;}
 }
 start().catch(()=>{const note=document.getElementById("syncConnectionNote");if(note)note.textContent="試験用同期を接続できません。通常の計測とJSON移動はそのまま利用できます。";});
