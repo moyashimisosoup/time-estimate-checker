@@ -22,7 +22,7 @@ try{
  const providerFetch=async()=>new Response(JSON.stringify(jwks));
  const verify=rotatingIdentityVerifier({issuer,audience,jwksUrl:issuer+"/.well-known/jwks.json",fetcher:providerFetch,now:()=>now,leeway:0});
  const handler=archiveFetch({core,verifyIdentity:verify,archiveStore:store}),db=await openOutbox(indexedDB,"tec-auth-ui-"+crypto.randomUUID());
- const auth=supabaseAuthAdapter({createClient:()=>({auth:{async signInWithOtp(o){requests++;check(o.options.shouldCreateUser===false,"no signup");return {};},async verifyOtp(){if(hold)await hold;return issue();},async refreshSession(){return issue();},async getUser(){return {data:{user:{id:A}}};},async signOut(){logouts++;return {};}}}),projectUrl,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:(url,init)=>{apiCalls++;return handler(new Request(url,init));},now:()=>now});
+ const auth=supabaseAuthAdapter({createClient:()=>({auth:{async signInWithOtp(o){requests++;check(o.options.shouldCreateUser===false,"no signup");return {};},async verifyOtp(){if(hold)await hold;return issue();},async refreshSession(){return issue();},async getUser(){return {data:{user:{id:A,email:"fixture@example.invalid"}}};},async signOut(){logouts++;return {};}}}),projectUrl,publishableKey:"sb_publishable_synthetic_only",baseUrl:"https://sync.evaluation.invalid/",outbox:db,archiveAdapter:adapter,sessionFence:browserSessionFence({storage:localStorage}),providerFetch,apiFetch:(url,init)=>{apiCalls++;return handler(new Request(url,init));},now:()=>now});
  $("title").value="offline first";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
  $("title").value="running";$("form").requestSubmit();await w.writerIdle();
  const before=localStorage.getItem(key);$("historyToggle").click();$("deviceTransfer").open=true;
@@ -31,8 +31,9 @@ try{
  const wait=async(fn,m)=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error(m);};
  check(requests===0&&apiCalls===0&&review.hidden,"no auto network");
  q("[data-address]").value="fixture@example.invalid";button("request").click();await wait(()=>!q("[data-code]").hidden&&!button("verify").disabled,"code request");
+ q("[data-token]").value="https://evil.invalid/auth/v1/verify?token="+"ab12".repeat(14)+"&type=magiclink";button("verify").click();check(!q("[data-code]").hidden&&q("[data-auth-status]").textContent.includes("リンクではありません")&&auth.current()===null,"foreign link refused, retry allowed");
  check(requests===1&&q("[data-address]").value===""&&review.hidden,"email cleared and no sync");
- q("[data-token]").value="123456";button("verify").click();await wait(()=>!review.hidden&&!!rb("sync")&&!rb("sync").disabled,"login");
+ q("[data-token]").value=projectUrl+"/auth/v1/verify?token="+"ab12".repeat(14)+"&type=magiclink&redirect_to=http://localhost:3000";button("verify").click();await wait(()=>!review.hidden&&!!rb("sync")&&!rb("sync").disabled,"login");
  check(q("[data-token]").value===""&&apiCalls===0&&localStorage.getItem(key)===before,"login no transfer");
  rb("migration").click();await wait(()=>!rb("confirm").disabled,"migration preview");rb("confirm").click();await wait(()=>!rb("sync").disabled,"staging");
  check((await auth.current().status()).pending===1&&apiCalls===0,"explicit staging only");

@@ -44,9 +44,9 @@ internal static class Program
                     || !Directory.Exists(expected) || (File.GetAttributes(expected) & FileAttributes.ReparsePoint) != 0) return 2;
             }
             root = smoke ? Path.Combine(Path.GetTempPath(), "TimeEstimateChecker-smoke-" + Guid.NewGuid().ToString("N"))
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimeEstimateChecker", "data");
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CloudPilotPolicy.Profile, "data");
         }
-        using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : ""), out bool first);
+        using var mutex = new Mutex(true, @"Local\TimeEstimateChecker-" + sid + (smoke ? "-smoke" : CloudPilotPolicy.SyncPilot ? "-syncpilot" : ""), out bool first);
         if (!first)
         {
             if (!smoke) MessageBox.Show("すでに起動しています。", "時間の見積もりの甘さチェッカー");
@@ -165,7 +165,7 @@ internal sealed class TimerWindow : RoundedWindow
     }
     public int ExitCode { get; private set; }
 
-    public TimerWindow(string root, string smokeMode) : base("時間チェッカー")
+    public TimerWindow(string root, string smokeMode) : base(CloudPilotPolicy.SyncPilot ? "同期試験" : "時間チェッカー")
     {
         dataRoot = root;
         archive = new DesktopArchive(root);
@@ -176,7 +176,7 @@ internal sealed class TimerWindow : RoundedWindow
         smoke = mode.Length != 0;
         ExitCode = smoke ? 1 : 0;
         if(UsesLayout)runPlacement=placementStore.Load();
-        Text = "時間の見積もりの甘さチェッカー";
+        Text = (CloudPilotPolicy.SyncPilot ? "【同期試験】" : "") + "時間の見積もりの甘さチェッカー";
         // The same original multi-size icon is embedded in the EXE and the live tray.
         // The notification icon does not introduce background/close-to-tray behavior.
         using (var stream = typeof(TimerWindow).Assembly.GetManifestResourceStream("TimeEstimateChecker.AppIcon")!)
@@ -658,6 +658,18 @@ internal sealed class TimerWindow : RoundedWindow
                 var oversized=RoundedWindow.LocatePalette(workArea,workArea,pal,gap);
                 if(!workArea.Contains(oversized)||oversized.Size!=pal)throw new InvalidOperationException("palette oversized fallback");
             }
+            var single=new[]{new Rectangle(0,0,1920,1040)};var pair=new[]{single[0],new Rectangle(1920,0,1600,860)};
+            foreach(var (start,areas,expected) in new[]{
+                (new Rectangle(1700,900,190,96),single,new Point(1700,900)),
+                (new Rectangle(1850,300,190,96),pair,new Point(1850,300)),
+                (new Rectangle(3200,700,280,184),single,new Point(1640,700)),
+                (new Rectangle(-1500,-400,280,184),single,new Point(0,0)),
+                (new Rectangle(2000,0,3000,3000),single,new Point(0,0))})
+                if(RoundedWindow.ReachableLocation(start,areas)!=expected)throw new InvalidOperationException("display change geometry "+start);
+            var home=Location;Location=new Point(-30000,-30000);
+            var changed=Message.Create(Handle,0x7E,IntPtr.Zero,IntPtr.Zero);WndProc(ref changed);await Task.Delay(200);
+            if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(Bounds)))throw new InvalidOperationException("window left unreachable after display change");
+            Location=home;
             PreviewApproval.SelfTest();
             InlineUpdate.PreviewPolicySelfTest();
             await OnlineUpdateFlow.SelfTestAsync();

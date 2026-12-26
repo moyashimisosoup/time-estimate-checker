@@ -1,7 +1,7 @@
 name: Windows disabled cloud-pilot package evaluation
 on:
   pull_request:
-    paths: ['desktop/CloudPilotPolicy.cs','desktop/Program.cs','desktop/TimeEstimateChecker.csproj','evaluation/supabase/build-pilot.mjs','evaluation/supabase/pilot-entry.mjs','.github/workflows/windows-cloud-pilot.yml']
+    paths: ['desktop/CloudPilotPolicy.cs','desktop/Program.cs','desktop/TimeEstimateChecker.csproj','evaluation/supabase/build-pilot.mjs','evaluation/supabase/pilot-entry.mjs','evaluation/supabase/prepare-windows-pilot.mjs','evaluation/supabase/compare-pilot-builds.mjs','sync/**','index.html','.github/workflows/windows-cloud-pilot.yml']
 permissions:
   contents: read
 jobs:
@@ -9,6 +9,9 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
+      # The private build uses LF. A converted checkout would be a different candidate.
+      - name: Keep the reviewed line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -41,9 +44,46 @@ jobs:
             if ($digest -ne $field.Value) { throw "Asset mismatch: $($field.Name)" }
           }
           if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Unexpected configuration' }
+          if ([IO.File]::ReadAllText("$assets/index.html").Contains("`r")) { throw 'Line endings changed; this package cannot match the private build' }
       - name: Actual WebView2 smoke with local SDK and disabled authentication
         shell: pwsh
         run: |
           $exe=Join-Path $env:RUNNER_TEMP 'tec-disabled-pilot/TimeEstimateChecker.exe'
           $p=Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -PassThru -Wait -NoNewWindow
           if ($p.ExitCode -ne 0) { throw "WebView2 pilot smoke failed $($p.ExitCode)" }
+      - name: Keep the ordinary records out of a configured trial (synthetic configuration, no provider)
+        shell: pwsh
+        run: |
+          $ordinary=Join-Path $env:LOCALAPPDATA 'TimeEstimateChecker'
+          $trial=Join-Path $env:LOCALAPPDATA 'TimeEstimateChecker-SyncPilot'
+          if ((Test-Path $ordinary) -or (Test-Path $trial)) { throw 'Runner profile is not clean' }
+          Push-Location evaluation/supabase
+          Move-Item pilot-dist (Join-Path $env:RUNNER_TEMP 'pilot-disabled')
+          $config=Join-Path $env:RUNNER_TEMP 'pair.json'
+          '{"frontendOrigin":"https://time-estimate-checker.local","projectUrl":"https://synthetic.supabase.co","publishableKey":"sb_publishable_synthetic0000","baseUrl":"https://synthetic.supabase.co/functions/v1/tec-staging-sync/"}' | Set-Content $config -NoNewline
+          node build-pilot.mjs --private-config $config
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic build failed' }
+          $out=Join-Path $env:RUNNER_TEMP 'tec-synthetic-pilot'
+          node prepare-windows-pilot.mjs (Join-Path $env:RUNNER_TEMP 'tec-disabled-pilot') pilot-dist $out
+          if ($LASTEXITCODE -ne 0) { throw 'Prepare failed' }
+          Pop-Location
+          function Start-Once($folder,$expected) {
+            $p=Start-Process (Join-Path $folder 'TimeEstimateChecker.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 60 -and -not (Test-Path (Join-Path $expected 'data/webview2')); $i++) { Start-Sleep 1 }
+              if (-not (Test-Path (Join-Path $expected 'data/webview2'))) { throw 'Profile was not created' }
+              Start-Sleep 5
+              if ($p.HasExited) { throw "Exited early $($p.ExitCode)" }
+            } finally { if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() } }
+          }
+          Start-Once $out $trial
+          if (Test-Path $ordinary) { throw 'Trial opened the ordinary profile' }
+          $before=(Get-ChildItem $trial -Recurse -File | Measure-Object).Count
+          Start-Once (Join-Path $env:RUNNER_TEMP 'tec-disabled-pilot') $ordinary
+          if ((Get-ChildItem $trial -Recurse -File | Measure-Object).Count -ne $before) { throw 'Ordinary build changed the trial profile' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-windows-pilot-disabled
+          path: ${{ runner.temp }}/tec-disabled-pilot/
+          if-no-files-found: error
+          retention-days: 14
