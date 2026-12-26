@@ -52,15 +52,24 @@ try{
   const reload=()=>{dev.live=localStorage.getItem(key);outbox.close();return open(dev);};
   const close=async()=>{dev.live=localStorage.getItem(key);await panel.dispose();outbox.close();};
   const paste=async()=>{q("[data-token]").value=link();b("verify").click();await wait(()=>r("sync")&&!r("sync").disabled,dev.name+" login");};
-  return {w,$,q,b,r,auth,state,said,press,show,reload,close,paste,returned};
+  const visible=()=>[...$("liveSyncReview").querySelectorAll("button")].filter(x=>x.offsetParent&&!x.closest(".sync-more")).map(x=>x.dataset.role||x.dataset.action).join();
+  const pick=async k=>{$("liveSyncReview").querySelector('[data-role="'+k+'"]').click();await wait(()=>!r("refresh").disabled,dev.name+" choose "+k);return said();};
+  const at=()=>$("liveSyncReview").querySelector('[aria-current="step"] i')?.textContent??"done",wire=()=>$("liveSyncReview").querySelector("[data-wait]").textContent;
+  return {w,$,q,b,r,auth,state,said,press,show,reload,close,paste,returned,visible,pick,at,wire};
  }
  async function own(d,title){d.$("title").value=title+"の既存";d.$("form").requestSubmit();await d.w.writerIdle();d.$("finish").click();await d.w.writerIdle();d.$("again").click();d.$("title").value=title+"で計測中";d.$("form").requestSubmit();await d.w.writerIdle();const s=d.state();check(s.records.length===1&&s.active,"own history and running timer");return {record:JSON.stringify(s.records[0]),active:JSON.stringify(s.active)};}
  const intact=(d,o)=>{const s=d.state();return JSON.stringify(s.active)===o.active&&JSON.stringify(s.records.find(r=>r.id===JSON.parse(o.record).id))===o.record;};
  const ids=d=>d.state().records.map(r=>r.id).sort().join(),FA=fixtureRecord("A").id,FB=fixtureRecord("B").id;
- // Follow only the button that the screen names, so that the guidance itself is tested.
- async function follow(d,label,k){check(d.said().endsWith("次は「"+label+"」です。")&&d.r(k).style.boxShadow!=="","guided to "+label);return d.press(k);}
- async function send(d,v){check((await d.press("fixture-"+v)).includes("追加 1件"),"prepare "+v);await follow(d,"確認して確定","confirm");check((await follow(d,"この端末の記録を確認","migration")).includes("送信待ちに追加 1件"),"only the fixture is queued");await follow(d,"確認して確定","confirm");check(d.said().includes("次は「同期を実行」"),"guided to sync");}
- async function receive(d){await d.press("sync");await d.press("reflection");await follow(d,"確認して確定","confirm");return follow(d,"受信記録をこの端末に追加","direct-import");}
+ // Only the current step's buttons may be on screen, with the direction buttons; tools stay folded.
+ const shows=(d,n,keys)=>check(d.at()===String(n)&&d.visible()==="send,receive"+(keys?","+keys:""),"step "+n+" shows "+keys+" / got "+d.at()+": "+d.visible());
+ async function send(d,v){
+  if(v==="conflictA")check((await d.press("fixture-conflictA")).includes("まだ送りません"),"prepare "+v);
+  else{await d.pick("send");shows(d,1,"fixture-A,fixture-B");check((await d.press("fixture-"+v)).includes("1件用意します"),"prepare "+v);}
+  shows(d,1,"confirm,cancel");check((await d.press("confirm")).includes("送信待ちに入れるのは 1件だけ"),"only the fixture is queued");
+  shows(d,2,"confirm,cancel");await d.press("confirm");shows(d,3,"sync");check(d.wire()==="送信待ち 1件","one waiting");
+ }
+ // Resolves when the screen offers the last step, or has finished with nothing to add.
+ async function receive(d){await d.pick("receive");shows(d,1,"sync");await d.press("sync");if(d.at()==="2"){shows(d,2,"confirm,cancel");await d.press("confirm");}return d.said();}
 
  step="iPhone: login survives a reload with one mail";
  const phone=device("phone"),windows=device("windows"),third=device("third");
@@ -81,18 +90,18 @@ try{
  await send(p,"A");check(server().length===0,"staging sends nothing");
  network="offline";check((await p.press("sync")).includes("未送信 1件はこの端末に残っています"),"offline explained");check(server().length===0,"nothing arrived");
  network="lost-response";check((await p.press("sync")).includes("未送信 1件"),"lost response keeps the queue");check(server().length===1&&applied===1,"server already has A");
- network="ok";check((await p.press("sync")).startsWith("未送信 0件・競合 0件・確認済み 1件"),"retry settles");check(server().length===1&&applied===2,"retry is not a duplicate");
+ network="ok";check((await p.press("sync")).includes("未送信 0件・確認済み 1件")&&p.wire()==="送信待ち 0件"&&p.at()==="done","retry settles");check(server().length===1&&applied===2,"retry is not a duplicate");
  check(intact(p,phoneOwn),"iPhone history and timer unchanged");await p.close();
 
  step="Windows: receives A, sends B";
  let v=await open(windows);const windowsOwn=await own(v,"【架空】Windows");v.show();
  v.q("[data-address]").value=email;v.b("request").click();await wait(()=>!v.q("[data-code]").hidden&&!v.b("verify").disabled,"second mail");await v.paste();
- check((await receive(v)).includes("追加 1件"),"A offered");check(!ids(v).includes(FA),"preview writes nothing");await v.press("confirm");
+ check((await receive(v)).includes("この端末に 1件を追加します"),"A offered");shows(v,3,"confirm,cancel");check(!ids(v).includes(FA),"preview writes nothing");await v.press("confirm");
  check(ids(v).includes(FA)&&v.state().records.length===2&&intact(v,windowsOwn),"A added on Windows only");
  await send(v,"B");await v.press("sync");check(server().map(e=>e.recordId).join()===[FA,FB].join(),"A and B on the server");
- const both=ids(v);await receive(v);check(v.r("confirm").disabled&&ids(v)===both,"Windows repeat adds nothing");
+ const both=ids(v);check((await receive(v)).startsWith("追加 0件")&&v.at()==="done"&&v.r("confirm").disabled&&ids(v)===both,"Windows repeat adds nothing");
  step="Windows: same ID with different content";
- const conflict=await v.press("fixture-conflictA");check(conflict.includes("追加 0件")&&conflict.includes("競合（変更しない） 1件")&&v.r("confirm").disabled&&ids(v)===both,"no overwrite");
+ const conflict=await v.press("fixture-conflictA");check(conflict.includes("追加 0件")&&conflict.includes("競合（変更しない） 1件")&&v.r("confirm").disabled&&v.visible()==="send,receive"&&ids(v)===both,"no overwrite");
  check(v.state().records.find(r=>r.id===FA).title===fixtureRecord("A").title&&intact(v,windowsOwn),"A and own data unchanged");await v.close();
 
  step="iPhone: receives B after signing in again";
@@ -100,9 +109,9 @@ try{
  p.q("[data-address]").value=email;p.b("request").click();await wait(()=>!p.q("[data-code]").hidden&&!p.b("verify").disabled,"third mail");
  p.b("cancel").click();await wait(()=>!p.q("[data-email]").hidden&&!p.b("resume").disabled,"cancelled");check(localStorage.getItem(phone.pending)===null,"cancel forgets the address");
  p.q("[data-address]").value=email;p.b("resume").click();check(!p.q("[data-code]").hidden&&mails===3,"continue without another mail");await p.paste();
- check((await receive(p)).includes("追加 1件"),"B offered");await p.press("confirm");
+ check((await receive(p)).includes("この端末に 1件を追加します"),"B offered");await p.press("confirm");
  check([FA,FB].every(x=>ids(p).includes(x))&&p.state().records.length===3&&intact(p,phoneOwn),"both fixtures on iPhone");
- const phoneAll=ids(p);await receive(p);check(p.r("confirm").disabled&&ids(p)===phoneAll,"iPhone repeat adds nothing");await p.close();
+ const phoneAll=ids(p);check((await receive(p)).startsWith("追加 0件")&&p.r("confirm").disabled&&ids(p)===phoneAll,"iPhone repeat adds nothing");await p.close();
 
  step="Fresh profile: server keeps the first A";
  const t=await open(third);t.show();t.q("[data-address]").value=email;t.b("request").click();await wait(()=>!t.q("[data-code]").hidden&&!t.b("verify").disabled,"fourth mail");await t.paste();
