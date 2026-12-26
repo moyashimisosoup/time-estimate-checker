@@ -11,9 +11,12 @@ try{
  const raw=JSON.stringify({schema_version:1,active:null,records:rs});w.localStorage.setItem("time-estimate-checker.v1",raw);
  await load();w=frame.contentWindow;d=w.document;d.getElementById("historyToggle").click();
  assert(d.getElementById("accuracyChart").querySelector("svg"),"actual chart");
- const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===4,"four analysis destinations");
- for(const key of ["patterns","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
+ const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===5,"five analysis destinations");
+ for(const key of ["patterns","change","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
  assert(d.querySelector("#patterns .group-row"),"task breakdown is visible first");
+ const all=[...d.querySelectorAll("[id]")].map(x=>x.id);assert(new Set(all).size===all.length,"ids are unique");
+ assert([...d.querySelectorAll(".analysis-region")].map(x=>x.id).join()==="overview,patterns,change,forecast,archive"&&[...d.querySelectorAll(".analysis-region")].every(x=>x.querySelectorAll(".lead").length===1),"one leading card per question");
+ assert(d.getElementById("overviewAnswer").textContent.startsWith("見積もりより長くかかる傾向です。12件")&&d.getElementById("patternsAnswer").textContent.includes("「same」")&&d.getElementById("changeAnswer").textContent.includes("小さくなっています。100% → 0%"),"each answer matches its numbers");
  assert(d.getElementById("archive").contains(d.getElementById("retroToggle")),"retrospective under archive");
  assert(d.querySelector(".log-times.has-pause").children.length===5,"paused record keeps breakdown");
  assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"narrow analysis does not overflow");
