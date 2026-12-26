@@ -26,6 +26,24 @@ try{
  assert(!$("recordFilter").hidden&&[...d.querySelectorAll("#records .log-name")].every(x=>x.textContent==="<b>記号</b>"),"breakdown narrows the records");
  assert(d.activeElement.id==="archiveHeading","focus follows to the records");
  $("recordFilterClear").click();assert($("recordFilter").hidden,"filter clears");
+ // The headline is drawn from the same numbers as the text beside it.
+ assert(d.querySelector("#senseDial .dial-hand")&&$("senseSteps").textContent.includes("約"),"dial shows an example length");
+ assert(d.querySelectorAll("#onTimeTally i:not(.off)").length===Math.round(parseInt($("onTime").textContent)/10),"tally matches the rate");
+ assert(d.querySelectorAll("#recentGaps rect").length===10,"ten latest differences");
+ assert(d.querySelectorAll("#predictionOutput .analysis-row").length===3,"own and corrected estimates share one scale");
+ // Weekday by time of day: every used record sits in exactly one cell, and a cell opens its own records.
+ const cells=[...d.querySelectorAll("#whenGrid button")],count=b=>Number(b.getAttribute("aria-label").match(/(\d+)件/)[1]);
+ assert(cells.reduce((sum,b)=>sum+count(b),0)===41,"cells cover every estimated record");
+ cells[0].click();assert($("recordFilter").textContent.includes(count(cells[0])+"件"),"cell narrows to the same number of records");$("recordFilterClear").click();
+ // Colour is a separate display setting. The resting screen gains no control.
+ const tint="time-estimate-checker.tint.v1",root=()=>w.document.documentElement,plot=()=>w.getComputedStyle(root()).getPropertyValue("--blue").trim();
+ assert($("setup").querySelectorAll("[data-tint-hue]").length===0&&$("tintPanel").hidden,"colour stays inside analysis");
+ const standard=plot();$("tintToggle").click();assert(!$("tintPanel").hidden&&d.querySelector('[data-tint-hue=""]').getAttribute("aria-pressed")==="true","standard is the default");
+ d.querySelector('[data-tint-hue="150"]').click();assert(w.localStorage.getItem(tint)==="150"&&plot()!==standard,"sample applies");
+ $("tintHue").value="20";$("tintHue").dispatchEvent(new w.Event("input"));assert(w.localStorage.getItem(tint)==="20"&&!d.querySelector('[data-tint-hue][aria-pressed=true]'),"any hue applies");
+ await load();w=frame.contentWindow;d=w.document;assert(root().style.getPropertyValue("--h")==="20","colour survives reload");
+ w.localStorage.setItem(tint,"red;}");await load();w=frame.contentWindow;d=w.document;assert(!root().hasAttribute("data-tint"),"damaged colour falls back to standard");
+ w.localStorage.setItem(tint,"150");await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("tintToggle").click();d.querySelector('[data-tint-hue=""]').click();assert(w.localStorage.getItem(tint)===null&&plot()===standard,"standard returns exactly");
  await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();
  assert($("records").children.length===15&&!$("recordsMore").hidden,"first page only");
  $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");

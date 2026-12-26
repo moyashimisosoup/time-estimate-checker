@@ -87,5 +87,5 @@ test('time ratios read as 倍 or 割 in one consistent wording; shares stay %',(
  assert.equal(c.percentText(.4),'40%');
 });
 test('analysis navigation is separate from the fixed initial controls',()=>{
- const setup=html.slice(html.indexOf('<section id="setup"'),html.indexOf('<section id="running"'));assert.ok(!setup.includes('analysisNav'));assert.match(html,/id="analysisNav"/);for(const key of ['overview','patterns','forecast','archive'])assert.match(html,new RegExp('id="'+key+'"' ));
+ const setup=html.slice(html.indexOf('<section id="setup"'),html.indexOf('<section id="running"'));assert.ok(!setup.includes('analysisNav'));assert.match(html,/id="analysisNav"/);for(const key of ['overview','patterns','change','forecast','archive'])assert.match(html,new RegExp('id="'+key+'"' ));
 });
