@@ -25,6 +25,7 @@ try{
  const row=[...d.querySelectorAll("#groupTask .group-row")].find(b=>b.textContent.includes("<b>記号</b>"));assert(row,"names stay text");row.click();
  assert(!$("recordFilter").hidden&&[...d.querySelectorAll("#records .log-name")].every(x=>x.textContent==="<b>記号</b>"),"breakdown narrows the records");
  assert(d.activeElement.id==="archiveHeading","focus follows to the records");
+ assert(d.querySelectorAll("#groupTask .group-track").length&&[...d.querySelectorAll("#groupTask .group-track")].every(x=>x.children.length===1),"one bar per row");
  $("recordFilterClear").click();assert($("recordFilter").hidden,"filter clears");
  // The headline is drawn from the same numbers as the text beside it.
  assert(d.querySelector("#senseDial .dial-hand")&&$("senseSteps").textContent.includes("約"),"dial shows an example length");
