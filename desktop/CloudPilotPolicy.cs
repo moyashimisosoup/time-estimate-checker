@@ -18,6 +18,18 @@ internal sealed class CloudPilotPolicy
         "sync/reflection.mjs","sync/review-panel.mjs","sync/revision-review.mjs",
         "sync/session-fence.mjs","sync/supabase-auth.mjs","sync/web-identity.mjs"
     };
+    // A build carrying any private pilot configuration, even an invalid one, never opens
+    // the ordinary profile: its records, WebView data and single-instance lock are separate.
+    internal const string OrdinaryProfile="TimeEstimateChecker", PilotProfile="TimeEstimateChecker-SyncPilot";
+    internal static readonly bool SyncPilot=IsSyncPilot(Path.Combine(AppContext.BaseDirectory,"assets"));
+    internal static string Profile=>SyncPilot?PilotProfile:OrdinaryProfile;
+    internal static bool IsSyncPilot(string root)
+    {
+        string path=Path.Combine(root,"pilot-runtime.json");
+        if(!File.Exists(path))return false;
+        try{return new FileInfo(path).Length>8192||File.ReadAllText(path).Trim()!="null";}
+        catch{return true;}
+    }
     internal static CloudPilotPolicy Read(string root)
     {
         try{

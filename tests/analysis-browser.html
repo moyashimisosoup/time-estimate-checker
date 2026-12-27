@@ -13,9 +13,9 @@ try{
  assert(d.getElementById("accuracyChart").querySelector("svg"),"actual chart");
  const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===4,"four analysis destinations");
  for(const key of ["patterns","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
- assert(!d.querySelector("#patterns details").open,"long breakdown initially collapsed");
+ assert(d.querySelector("#patterns .group-row"),"task breakdown is visible first");
  assert(d.getElementById("archive").contains(d.getElementById("retroToggle")),"retrospective under archive");
- assert(d.querySelector(".log-times.has-pause").children.length===4,"paused record keeps breakdown");
+ assert(d.querySelector(".log-times.has-pause").children.length===5,"paused record keeps breakdown");
  assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"narrow analysis does not overflow");
 
  assert(d.getElementById("calibrationCompare").textContent.includes("100%")&&d.getElementById("matchedTasks").textContent.includes("same"),"comparison");

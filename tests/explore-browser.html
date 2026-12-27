@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>Analysis exploration browser test</title>
+<script type="module">
+// Synthetic records only. Covers moving from a chart to the records behind it.
+const assert=(v,m)=>{if(!v)throw Error(m);},key="time-estimate-checker.v1";
+const frame=document.createElement("iframe");frame.width="320";frame.height="700";document.body.append(frame);
+const load=()=>new Promise(resolve=>{frame.onload=resolve;frame.src="../index.html?t="+Math.random();});
+try{
+ await load();let w=frame.contentWindow,d=w.document,$=id=>d.getElementById(id);const c=w.makeCore(),now=Date.now(),day=864e5;
+ const make=(i,name,est,wall)=>{const t=now-(i+1)*day/4;return c.transition(c.start("e"+i,name,est,t,"Asia/Tokyo",-540),"complete",t+wall);};
+ const names=["<b>記号</b>","資料","連絡"],rs=Array.from({length:40},(_,i)=>make(i,names[i%3],(10+i%4*5)*6e4,(12+i%5*4)*6e4));
+ rs.push(make(40,"止め忘れ",15*6e4,26*36e5));
+ const raw=JSON.stringify({schema_version:1,active:null,records:rs});w.localStorage.setItem(key,raw);
+ await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();
+ const marks=()=>[...d.querySelectorAll("#scatterChart .mark")],enter=el=>el.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+ assert($("scatterChart").querySelectorAll(".outside-dot").length===1,"outlier is marked, not hidden");
+ d.querySelector('[data-scatter="all"]').click();assert(!$("scatterChart").querySelector(".outside-dot"),"full range contains every record");
+ d.querySelector('[data-scatter="auto"]').click();assert(d.querySelector('[data-scatter="auto"]').getAttribute("aria-pressed")==="true","range state is announced");
+ assert(marks().filter(m=>m.getAttribute("tabindex")==="0").length===1,"chart is one tab stop");
+ marks()[0].focus();marks()[0].dispatchEvent(new w.KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}));assert(d.activeElement===marks()[1],"arrow moves between marks");
+ const cluster=marks().find(m=>/付近に/.test(m.getAttribute("aria-label")));cluster.focus();enter(cluster);
+ assert($("scatterDetail").querySelectorAll(".point-row").length>1,"overlapping records are listed");
+ const outside=d.querySelector(".outside-dot").closest(".mark");outside.focus();enter(outside);$("scatterDetail").querySelector("button.point-row").click();
+ assert(d.activeElement.closest(".log-entry")?.textContent.includes("止め忘れ"),"detail opens that record even beyond the first page");
+ for(const k of ["week","hour","length","task"]){d.querySelector('[data-breakdown="'+k+'"]').click();assert(d.querySelectorAll(".breakdown-card [id^=group]:not([hidden])").length===1,"one breakdown at a time "+k);}
+ const row=[...d.querySelectorAll("#groupTask .group-row")].find(b=>b.textContent.includes("<b>記号</b>"));assert(row,"names stay text");row.click();
+ assert(!$("recordFilter").hidden&&[...d.querySelectorAll("#records .log-name")].every(x=>x.textContent==="<b>記号</b>"),"breakdown narrows the records");
+ assert(d.activeElement.id==="archiveHeading","focus follows to the records");
+ $("recordFilterClear").click();assert($("recordFilter").hidden,"filter clears");
+ await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();
+ assert($("records").children.length===15&&!$("recordsMore").hidden,"first page only");
+ $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");
+ $("recordsMore").click();assert($("records").children.length===41&&$("recordsMore").hidden&&!edit.hidden,"more records keep an open correction");
+ assert($("coverageDetail").textContent.includes("止め忘れ"),"unusual record is offered for review");
+ assert(d.documentElement.scrollWidth<=321,"320px does not overflow");
+ assert(w.localStorage.getItem(key)===raw,"exploring never writes");
+ // Long history: opening analysis and starting a timer must both stay responsive.
+ w.localStorage.setItem(key,JSON.stringify({schema_version:1,active:null,records:Array.from({length:5000},(_,i)=>make(i,"作業"+i%40,(10+i%6*5)*6e4,(9+i%17*3)*6e4))}));
+ await load();w=frame.contentWindow;d=w.document;let t=performance.now();$("historyToggle").click();const open=performance.now()-t;
+ for(let i=0;i<100&&!$("backtestOutput").querySelector(".backtest-rows");i++)await new Promise(r=>setTimeout(r,100));assert($("backtestOutput").querySelector(".backtest-rows"),"evaluation follows");
+ $("historyToggle").click();t=performance.now();$("form").requestSubmit();await w.writerIdle();const start=performance.now()-t;
+ assert(!$("running").hidden,"timer starts with a long history");console.log("5000 records: open "+open.toFixed()+"ms, start "+start.toFixed()+"ms");
+ assert(open<4000&&start<4000,"5000 records open "+open.toFixed()+"ms start "+start.toFixed()+"ms");
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message});}
+</script>

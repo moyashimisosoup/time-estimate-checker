@@ -10,6 +10,13 @@ const estimate=x=>x===null||Number.isInteger(x)&&x>=1&&x<=LIMITS.minutes;
 const ms=x=>x===null||Number.isSafeInteger(x)&&x>0&&x<=LIMITS.minutes*60000;
 const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const copy=x=>JSON.parse(JSON.stringify(x));
+// "90", "90分", "1時間", "1時間30分", "1時間半", "1.5時間". Whole minutes only; null means unreadable.
+export function readMinutes(text){
+ const v=String(text).normalize("NFKC").trim().replace(/時間半$/,"時間30分"),m=v.match(/^(?:(\d{1,3}(?:\.\d{1,2})?)\s*時間)?\s*(?:(\d{1,5})\s*分?)?$/u);
+ if(!v||!m||m[1]===undefined&&m[2]===undefined||m[1]?.includes(".")&&m[2]!==undefined||m[1]!==undefined&&m[2]!==undefined&&!v.endsWith("分"))return null;
+ const n=Math.round(Number(m[1]??0)*6000)/100+Number(m[2]??0);
+ return Number.isInteger(n)&&n>=1&&n<=LIMITS.minutes?n:null;
+}
 export function parsePaste(input,{header=false}={}){
  if(typeof input!=="string"||input.length>LIMITS.input)fail("貼付データが大きすぎます。");
  const lines=input.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/),rows=[],errors=[];
@@ -17,10 +24,8 @@ export function parsePaste(input,{header=false}={}){
  for(let i=0;i<lines.length;i++){
   const line=lines[i];if(!line.trim())continue;
   if(first&&header){first=false;continue;}first=false;
-  const cols=line.split("\t"),title=cols[0].trim(),value=(cols[1]??"").normalize("NFKC").trim();
-  let n=null;const m=value.match(/^(\d{1,5})\s*分?$/u);
-  if(value&&m)n=Number(m[1]);
-  const message=cols.length>2?"列が多すぎます。":!name(title)?"作業名を1〜200文字で入力してください。":value&&(!m||!estimate(n)||n===null)?"見積もりは1〜10080分または空欄です。":"";
+  const cols=line.split("\t"),title=cols[0].trim(),value=(cols[1]??"").trim(),n=value?readMinutes(value):null;
+  const message=cols.length>2?"列が多すぎます。":!name(title)?"作業名を1〜200文字で入力してください。":value&&n===null?"見積もりは1〜10080分、「1時間30分」の形、または空欄で入力してください。":"";
   if(message)errors.push({line:i+1,message});
   else if(rows.length>=LIMITS.items)errors.push({line:i+1,message:"200件を超えています。"});
   else rows.push({line:i+1,title,estimateMinutes:n});
@@ -169,7 +174,9 @@ estimate_minutesは1〜10080の整数（分）または不明ならnull。根拠
 `;
 export function parseAiWorkset(input){
  if(typeof input!=="string"||input.length>LIMITS.input||new TextEncoder().encode(input).length>LIMITS.input)fail("JSONは300KB以内で入力してください。");
- let v;try{v=JSON.parse(input.replace(/^\uFEFF/,""));}catch{fail("正しいJSONを貼り付けてください。コードフェンスは不要です。");}
+ // Chat answers often wrap the JSON in one code fence. Several fences would be ambiguous.
+ const text=input.replace(/^\uFEFF/,""),fences=[...text.matchAll(/^```[a-z]*[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gim)];
+ let v;try{v=JSON.parse(fences.length===1?fences[0][1]:text);}catch{fail("JSONを読み取れません。AIの返答にあるJSONを、最初の { から最後の } まで貼り付けてください。");}
  if(!exact(v,["kind","schema_version","title","items"])||v.kind!=="tec.work-set"||v.schema_version!==1||!name(v.title)||!Array.isArray(v.items)||v.items.length<1||v.items.length>LIMITS.items)fail("作業セットJSONの形式・版・名前・件数を確認してください。");
  const seen=new Set(),rows=[],errors=[];
  for(const [i,item] of v.items.entries()){
@@ -200,10 +207,25 @@ export function forecastWorkset(s,timer,setId,predict){
  if(out.unknown===0&&out.excluded===0)out.scenarioMs=out.correctedMs+out.manualMs;
  return out;
 }
+// Plan and measurement side by side. "plan" is the set's own estimate; "adopted" is what the
+// timer started with and may differ. Totals only add finished items that have both sides.
+export function compareWorkset(s,timer,setId){
+ const info=summarize(s,timer,setId),out={rows:[],n:0,planMs:0,actualMs:0,withoutPlan:0};
+ for(const item of info.rows){
+  if(item.status!=="done")continue;
+  const link=s.links.find(l=>l.itemId===item.id)??s.intent?.binding,r=timer.records.find(x=>x.id===link.recordId);
+  if(!Number.isFinite(r?.wall)||r.wall<0)continue;
+  const planMs=item.estimateMinutes===null?null:item.estimateMinutes*60000;
+  out.rows.push({id:item.id,title:item.title,planMs,adoptedMs:link.adoptedEstimateMs,actualMs:r.wall});
+  if(planMs===null)out.withoutPlan++;else{out.n++;out.planMs+=planMs;out.actualMs+=r.wall;}
+ }
+ return out;
+}
 // Q4: export a reusable plan only; never carry record IDs, status, measured values or reservations.
-export function templateWorkset(s,setId){
- validate(s);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
- const data={kind:"tec.work-set",schema_version:1,title:set.title,items:set.items.map((item,i)=>({id:"t"+(i+1),title:item.title,estimate_minutes:item.estimateMinutes}))};
+// With a timer, finished items take their measured time instead; the caller shows it for review.
+export function templateWorkset(s,setId,timer=null){
+ validate(s);const measured=new Map(timer?compareWorkset(s,timer,setId).rows.filter(r=>r.actualMs!==null).map(r=>[r.id,Math.min(LIMITS.minutes,Math.max(1,Math.round(r.actualMs/60000)))]):[]);const set=s.sets.find(x=>x.id===setId);if(!set)fail("セットがありません。");
+ const data={kind:"tec.work-set",schema_version:1,title:set.title,items:set.items.map((item,i)=>({id:"t"+(i+1),title:item.title,estimate_minutes:measured.get(item.id)??item.estimateMinutes}))};
  return JSON.stringify(data,null,2);
 }
 
@@ -211,8 +233,7 @@ export function templateWorkset(s,setId){
 export function editProposal(title,rows){
  if(!Array.isArray(rows)||rows.length<1||rows.length>LIMITS.items)fail("作業件数を確認してください。");
  return parseAiWorkset(JSON.stringify({kind:"tec.work-set",schema_version:1,title,items:rows.map((r,i)=>{
-  const raw=typeof r.minutes==="string"?r.minutes.normalize("NFKC").trim():r.minutes;
-  const m=typeof raw==="string"?raw.match(/^(\d{1,5})\s*分?$/u):null;
-  return {id:"edit"+(i+1),title:r.title,estimate_minutes:raw===""?null:m?Number(m[1]):"invalid"};
+  const raw=typeof r.minutes==="string"?r.minutes.trim():null;
+  return {id:"edit"+(i+1),title:r.title,estimate_minutes:raw===""?null:raw===null?"invalid":readMinutes(raw)??"invalid"};
  })}));
 }

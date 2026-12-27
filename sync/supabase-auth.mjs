@@ -4,6 +4,16 @@ import {rotatingIdentityVerifier} from "./web-identity.mjs";
 const ok=(v,m)=>{if(!v)throw Error(m);};
 const emailValid=e=>typeof e==="string"&&e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const otpValid=t=>typeof t==="string"&&/^[0-9]{6,10}$/.test(t);
+// The default provider mail holds only a link. Read its one-time value as text; never open the link.
+export function signInCredential(value,projectOrigin){
+ if(typeof value!=="string"||value.length>2048)return null;
+ const text=value.trim();if(otpValid(text))return {token:text};
+ let u;try{u=new URL(text);}catch{return null;}
+ if(!/^https:\/\//i.test(text)||u.origin!==projectOrigin||u.username||u.password||u.hash||u.pathname!=="/auth/v1/verify")return null;
+ const tokens=u.searchParams.getAll("token"),types=u.searchParams.getAll("type");
+ if(tokens.length!==1||types.length!==1||!/^[A-Za-z0-9_-]{20,128}$/.test(tokens[0])||!["magiclink","email"].includes(types[0]))return null;
+ return {token_hash:tokens[0]};
+}
 export function supabaseAuthAdapter({createClient,projectUrl,publishableKey,baseUrl,outbox,archiveAdapter,sessionFence,providerFetch=globalThis.fetch,apiFetch=globalThis.fetch,now=()=>Date.now()/1000}){
  const project=new URL(projectUrl);
  ok(project.protocol==="https:"&&/^[a-z0-9-]+\.supabase\.co$/.test(project.hostname)&&!project.port&&!project.username&&!project.password&&project.pathname==="/"&&!project.search&&!project.hash,"invalid provider configuration");
@@ -35,12 +45,13 @@ export function supabaseAuthAdapter({createClient,projectUrl,publishableKey,base
   active=p;
   return p.finally(()=>{if(active===p)active=null;});
  }
- async function bind(result,g,expected=null,prior=null){
+ async function bind(result,g,expected=null,prior=null,address=null){
   guard(g);ok(!result?.error,"provider rejected");
   const token=result?.data?.session?.access_token;ok(typeof token==="string"&&token.length<=8192,"missing access token");
   const identity=await verify(token);guard(g);ok(identity&&(!expected||identity.subject===expected),"wrong account");
   const who=await auth.getUser(token);guard(g);
   ok(!who?.error&&who?.data?.user?.id?.toLowerCase()===identity.subject,"provider identity mismatch");
+  if(address)ok(who.data.user.email?.toLowerCase()===address.toLowerCase(),"link belongs to another address");
   if(prior)ok(controller.current()===prior,"session changed");
   const session=await controller.signIn(token);guard(g);
   subject=identity.subject;handle=session;return session;
@@ -54,12 +65,20 @@ export function supabaseAuthAdapter({createClient,projectUrl,publishableKey,base
     const r=await auth.signInWithOtp({email:address,options:{shouldCreateUser:false}});guard(g);ok(!r?.error,"code request rejected");email=address;
    });
   },
-  async verifyCode(code){
-   ok(otpValid(code)&&email&&!subject,"request a code first");
+  // Return to an already sent mail after a page reload. Sends nothing; the link stays bound to this address.
+  resumeCode(address){
+   ok(emailValid(address)&&!subject&&!controller.current()&&!active&&!closing,"sign out before resuming");
+   email=address;
+  },
+  acceptsCode:value=>signInCredential(value,project.origin)!==null,
+  async verifyCode(value){
+   const credential=signInCredential(value,project.origin);
+   ok(credential&&email&&!subject,"request a code first");
    return run(async g=>{
-    try{return await bind(await auth.verifyOtp({email,token:code,type:"email"}),g);}
-    catch(e){if(g===generation){localClear();await revoke();}throw e;}
-    finally{email=null;}
+    const address=email;
+    try{const s=await bind(await auth.verifyOtp(credential.token?{email,token:credential.token,type:"email"}:{token_hash:credential.token_hash,type:"email"}),g,null,null,credential.token?null:email);email=null;return s;}
+    // Keep only the address, so that a lost connection does not cost another mail.
+    catch(e){if(g===generation){localClear();await revoke();if(g===generation)email=address;}throw e;}
    });
   },
   async refresh(){

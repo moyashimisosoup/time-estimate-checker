@@ -29,11 +29,11 @@ test('v0.4 retains resting setup and non-overlapping popover, analysis is separa
 test('v0.4.1 period disclosure keeps four choices and removes native select',()=>{assert.match(html,/id="periodOptions"[^>]*hidden/);assert.equal((html.match(/data-period="(?:all|7|30|90)"/g)||[]).length,4);assert.doesNotMatch(html,/<select id="period"/);assert.match(html,/Number\(selectedPeriod\)/);assert.match(html,/closePeriod\(true\)/);});
 test('v0.4.1 uses neutral preset controls with visible focus and retains reduced motion',()=>{assert.match(html,/\.bubble \.presets button\{background:var\(--card\)/);assert.match(html,/\.bubble \.presets button:focus-visible/);assert.match(html,/prefers-reduced-motion/);});
 
-test('v0.4.2 uses the requested palette and retains neutral preset controls',()=>{for(const hex of ['#131B2B','#2F4A63','#5B91A3','#CFEAE0'])assert.ok(html.includes(hex));assert.match(html,/\.bubble \.presets button,\.bubble \.presets button:hover\{background:var\(--card\)/);assert.match(html,/p\.y>p\.x\?svgNode\("rect"/);});
+test('v0.4.2 uses the requested palette and retains neutral preset controls',()=>{for(const hex of ['#131B2B','#2F4A63','#5B91A3','#CFEAE0'])assert.ok(html.includes(hex));assert.match(html,/\.bubble \.presets button,\.bubble \.presets button:hover\{background:var\(--card\)/);assert.match(html,/el=m\.late\?svgNode\("rect"/);});
 
 test('completion bars use common scale, not independent percentages',()=>{const a=c.transition(start(60000),'complete',13000);const d=c.resultData(a);assert.equal(d.estimatePct,100);assert.equal(d.actualPct,20);assert.equal(d.ratio,.2);assert.equal(d.pause,0);assert.equal(d.workPct,100);const over=c.resultData(c.transition(start(60000),'complete',121000));assert.equal(over.estimatePct,50);assert.equal(over.actualPct,100);assert.equal(over.difference,60000);});
 test('completion breakdown preserves recorded pause, no estimate and zero time',()=>{let r=c.transition(start(60000),'pause',21000);r=c.transition(r,'resume',31000);r=c.transition(r,'complete',41000);const d=c.resultData(r);assert.equal(d.actual,40000);assert.equal(d.work,30000);assert.equal(d.pause,10000);assert.equal(d.workPct,75);assert.equal(d.pausePct,25);const no=c.resultData(c.transition(start(null),'complete',1000));assert.equal(no.ratio,null);assert.equal(no.estimatePct,null);assert.equal(no.actualPct,0);assert.equal(no.pausePct,0);});
-test('completion chart respects motion preference and avoids repeated rendering',()=>{assert.match(html,/function renderResult\(r\)\{if\(renderedResult===r\)return/);assert.match(html,/result-stretch/);assert.match(html,/prefers-reduced-motion:reduce\)\{\.result-reveal/);assert.match(html,/if\(d\.pause>0\)/);});
+test('completion chart respects motion preference and avoids repeated rendering',()=>{assert.match(html,/function renderResult\(r\)\{\s*if\(renderedResult===r\)return/);assert.match(html,/result-stretch/);assert.match(html,/prefers-reduced-motion:reduce\)\{\.result-reveal/);assert.match(html,/if\(d\.pause>0\)/);});
 
 test('percent and AI export retain estimates and pseudonymize names',()=>{const r=c.transition(c.start('secret-id','Private task',60000,1000,'Asia/Tokyo',-540),'complete',13000);assert.equal(c.percentText(.21),'21%');assert.equal(c.percentText(1.5),'150%');assert.equal(c.percentText(null),'—');const p=c.aiPacket([r,{...r,id:'2'}]);assert.equal(p.records[0].task,p.records[1].task);assert.equal(p.records[0].elapsed_ms,12000);assert.ok(!JSON.stringify(p).includes('Private task'));assert.ok(!JSON.stringify(p).includes('secret-id'));assert.equal(c.aiPacket([r],true).records[0].task,'Private task');});
 test('prediction uses minimum count and past completed records only',()=>{const rs=Array.from({length:7},(_,i)=>c.transition(c.start('r'+i,'same',60000,i*200000,'Asia/Tokyo',-540),'complete',i*200000+120000));assert.equal(c.prediction(rs.slice(0,4),'same',60000).p50,null);assert.equal(c.prediction(rs,'same',60000).p50,120000);assert.equal(c.prediction(rs,'other',60000).scope,'all');const b=c.backtest(rs);assert.equal(b.n,2);assert.equal(b.baseMAE,60000);assert.equal(b.modelMAE,0);assert.equal(b.coverage,1);});
@@ -79,8 +79,12 @@ test('AI export uses frozen prediction without record IDs or exact timestamps',(
  assert.equal(c.aiPacket([],false,[t],c.start(r.id,'',60000,12345,'Asia/Tokyo',-540)).prediction_evaluation.pending,1);
 });
 
-test('natural ratio supplements rather than replaces percentage display',()=>{
- assert.equal(c.naturalRatio(1.5),'1.5倍の時間');assert.equal(c.naturalRatio(.5),'半分の時間');assert.equal(c.naturalRatio(.25),'4分の1の時間');assert.equal(c.naturalRatio(1.234),'約1.23倍の時間');assert.equal(c.naturalRatio(.21),null);assert.equal(c.naturalRatio(1),null);assert.equal(c.naturalRatio(null),null);assert.equal(c.percentText(1.5),'150%');
+test('time ratios read as 倍 or 割 in one consistent wording; shares stay %',()=>{
+ const words=x=>c.ratioWords(x);
+ assert.deepEqual([1.5,1.049,1.06,1.33,2,16,.96,.8,.5,.46,.25,.94,.1,0].map(words),['1.5倍','ほぼ同じ','1.1倍','1.3倍','2倍','16倍','ほぼ同じ','約8割','約半分','約半分','約3割','約9割','約1割','1割未満']);
+ for(const bad of [null,undefined,NaN,-1,Infinity])assert.equal(words(bad),'—');
+ assert.equal(c.timesText(1.234),'1.23倍');assert.equal(c.timesText(.5),'0.5倍');assert.equal(c.timesText(12.4),'12倍');assert.equal(c.timesText(null),'—');
+ assert.equal(c.percentText(.4),'40%');
 });
 test('analysis navigation is separate from the fixed initial controls',()=>{
  const setup=html.slice(html.indexOf('<section id="setup"'),html.indexOf('<section id="running"'));assert.ok(!setup.includes('analysisNav'));assert.match(html,/id="analysisNav"/);for(const key of ['overview','patterns','forecast','archive'])assert.match(html,new RegExp('id="'+key+'"' ));

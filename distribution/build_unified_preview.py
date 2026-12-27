@@ -1,10 +1,11 @@
-"""Build the ordinary 0.6.18 update with disabled sync assets; hosted CI only."""
-import json, os, shutil, sys
+"""Build the ordinary unified update with disabled sync assets; hosted CI only."""
+import json, os, re, shutil, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tests"))
 from distribution_evaluation import audit,hosted_gate,digest,git
 KIT=ROOT/"af-reviewed-source"
+VERSION=re.search(r"<Version>(\d+\.\d+\.\d+)</Version>",(ROOT/"desktop/TimeEstimateChecker.csproj").read_text(encoding="utf-8"))[1]
 def main():
     hosted_gate();audit()
     sys.path.insert(0,str(KIT/"scripts"))
@@ -13,7 +14,7 @@ def main():
     temp=Path(os.environ["RUNNER_TEMP"])
     src=temp/"tec-compact-new";review=temp/"tec-release-notice-review"
     af=ROOT/"af-license-record/LICENSES/AF-WINDOWS-MIT.txt"
-    p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id="timeestimatechecker-preview",installer_guid="dd14f6d9-3499-44ca-aa25-3b4169d7d12d",version="0.6.18",display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
+    p=dict(w.read_json(ROOT/"distribution/app-dist.candidate.json"),app_id="timeestimatechecker-preview",installer_guid="dd14f6d9-3499-44ca-aa25-3b4169d7d12d",version=VERSION,display_name="時間の見積もりの甘さチェッカー 評価版",rollback_policy="compatible")
     inventory=json.loads((review/"inventory.json").read_bytes())
     required={"microsoft.netcore.app.runtime.win-x64","microsoft.windowsdesktop.app.runtime.win-x64","microsoft.web.webview2"}
     names=set()

@@ -14,7 +14,7 @@ function issue(){
  const access_token=body+"."+sign("sha256",Buffer.from(body),{key:pair.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
  return {access_token,token_type:"bearer",expires_in:300,expires_at:now()+300,refresh_token:"synthetic-refresh-"+serial,user};
 }
-const requests=[],reply=x=>new Response(JSON.stringify(x),{status:200,headers:{"Content-Type":"application/json"}});
+const hash="ab12".repeat(14),requests=[],reply=x=>new Response(JSON.stringify(x),{status:200,headers:{"Content-Type":"application/json"}});
 let token=null;
 async function providerFetch(input,init){
  const req=new Request(input,init),u=new URL(req.url);
@@ -22,7 +22,7 @@ async function providerFetch(input,init){
  requests.push([req.method,u.pathname]);
  if(u.pathname=== "/auth/v1/.well-known/jwks.json"){assert.equal(req.headers.get("authorization"),null);return reply({keys:[jwk]});}
  if(u.pathname==="/auth/v1/otp"){const b=await req.json();assert.equal(b.email,email);assert.equal(b.create_user,false);return reply({});}
- if(u.pathname==="/auth/v1/verify"){const b=await req.json();assert.equal(b.email,email);assert.equal(b.token,"123456");assert.equal(b.type,"email");const s=issue();token=s.access_token;return reply(s);}
+ if(u.pathname==="/auth/v1/verify"){const b=await req.json();if(b.token_hash)assert.deepEqual([b.token_hash,b.type,b.email,b.token],[hash,"email",undefined,undefined]);else{assert.equal(b.email,email);assert.equal(b.token,"123456");assert.equal(b.type,"email");}const s=issue();token=s.access_token;return reply(s);}
  if(u.pathname==="/auth/v1/token"){assert.equal(u.searchParams.get("grant_type"),"refresh_token");const b=await req.json();assert.match(b.refresh_token,/^synthetic-refresh-/);const s=issue();token=s.access_token;return reply(s);}
  if(u.pathname==="/auth/v1/user"){assert.equal(req.headers.get("authorization"),"Bearer "+token);return reply(user);}
  if(u.pathname==="/auth/v1/logout"){assert.equal(u.searchParams.get("scope"),"local");return new Response(null,{status:204});}
@@ -36,5 +36,7 @@ const b=await adapter.refresh();assert.equal(adapter.current(),b);await assert.r
 assert.equal(map.size,1);assert.deepEqual(await adapter.signOut(),{local:true,providerRevoked:true});assert.equal(adapter.current(),null);
 assert.equal(requests.filter(x=>x[1]==="/auth/v1/.well-known/jwks.json").length,1);
 assert.equal(requests.filter(x=>x[1]==="/auth/v1/user").length,2);
+await adapter.requestCode(email);const c=await adapter.verifyCode(url+"/auth/v1/verify?token="+hash+"&type=magiclink&redirect_to=http://localhost:3000");assert.equal(adapter.current(),c);
+assert.deepEqual(requests.filter(x=>x[1]==="/auth/v1/verify").map(x=>x[0]),["POST","POST"]);await adapter.signOut();
 assert(!JSON.stringify([...map.values()]).includes("synthetic-refresh"));
-console.log("PASS: real SDK OTP, verified user, same-account refresh, local logout; synthetic HTTP only");
+console.log("PASS: real SDK OTP and pasted mail link, verified user, same-account refresh, local logout; synthetic HTTP only");

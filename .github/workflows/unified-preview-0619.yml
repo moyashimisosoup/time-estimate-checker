@@ -1,0 +1,338 @@
+name: Unified v0.6.19 candidate regression (no publishing)
+on:
+  push:
+    branches: ['candidate/unified-preview-0619']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tec-unified-preview-0619
+  cancel-in-progress: false
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
+      - name: Test real browser IndexedDB outbox
+        run: python3 tests/outbox_browser.py
+
+      - name: Test analysis workspace with real browser
+        run: python3 tests/outbox_browser.py analysis-browser.html
+
+      - name: Explore charts and records in real Chrome
+        run: python3 tests/outbox_browser.py explore-browser.html
+
+      - name: Exercise plan, measurement and reuse in real Chrome
+        run: node tests/tools/worksets-loop.mjs
+
+      - name: Exercise timer and analysis UI in real Chrome
+        run: python3 tests/outbox_browser.py app-browser.html
+
+      - name: Exercise account-scoped sync review UI in real Chrome
+        run: python3 tests/outbox_browser.py sync-review-browser.html
+
+      - name: Exercise live timer sync bridge and manual transfer in real Chrome
+        run: python3 tests/outbox_browser.py live-sync-browser.html
+
+      - name: Exercise signed expiring account sessions in real Chrome
+        run: python3 tests/outbox_browser.py signed-session-browser.html
+
+      - name: Exercise optional login and sync UI in real Chrome
+        run: python3 tests/outbox_browser.py auth-ui-browser.html
+
+      - name: Exercise work-set preview and list in real Chrome
+        run: python3 tests/outbox_browser.py worksets-view-browser.html
+      - name: Assemble the shared disabled cloud frontend and verify the actual locked SDK
+        working-directory: evaluation/supabase
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node probe.mjs
+          node build-pilot.mjs
+          test "$(cat pilot-dist/pilot-runtime.json)" = null
+      - name: Prove that the Safari and Windows folders come from one candidate (synthetic configuration, no provider)
+        working-directory: evaluation/supabase
+        run: |
+          set -eu
+          mv pilot-dist "$RUNNER_TEMP/web-disabled"
+          make_pair() {
+            printf '{"frontendOrigin":"%s","projectUrl":"https://synthetic.supabase.co","publishableKey":"sb_publishable_synthetic0000","baseUrl":"https://synthetic.supabase.co/functions/v1/tec-staging-sync/"}' "$1" > "$RUNNER_TEMP/pair.json"
+            node build-pilot.mjs --private-config "$RUNNER_TEMP/pair.json"
+            mv pilot-dist "$RUNNER_TEMP/$2"
+          }
+          make_pair https://synthetic.example.com pair-safari
+          make_pair https://time-estimate-checker.local pair-windows
+          node compare-pilot-builds.mjs "$RUNNER_TEMP/pair-safari" "$RUNNER_TEMP/pair-windows" https://synthetic.example.com
+          node compare-pilot-builds.mjs "$RUNNER_TEMP/web-disabled" "$RUNNER_TEMP/web-disabled"
+          mv "$RUNNER_TEMP/web-disabled" pilot-dist
+      - name: Exercise actual SDK with synthetic browser network
+        run: python3 tests/outbox_browser.py pilot-bundle-browser.html
+      - name: Rehearse stage 2 on two synthetic devices, with reloads, lost connections and conflicts
+        run: python3 tests/outbox_browser.py stage2-rehearsal-browser.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-unified-web-0619
+          path: evaluation/supabase/pilot-dist/
+          if-no-files-found: error
+          retention-days: 7
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: tec_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ci-only-password
+      PGDATABASE: tec_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable database and separate roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE tec_sync_owner NOLOGIN; CREATE ROLE tec_sync_gateway NOLOGIN; CREATE ROLE tec_sync_outsider NOLOGIN;'
+          psql -X -v ON_ERROR_STOP=1 -c 'GRANT CREATE ON DATABASE tec_test TO tec_sync_owner;'
+          psql -X -v ON_ERROR_STOP=1 -f sync/db/evaluation.sql
+      - name: Verify database behavior using separate sessions
+        run: python3 tests/sync_db.py
+      - name: Verify signed identity through HTTP and actual database
+        env:
+          TEC_DISPOSABLE_DB: '1'
+        run: node tests/http-db-evaluation.mjs
+
+      - name: Prepare isolated archive schema and roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE tec_archive_owner NOLOGIN; CREATE ROLE tec_archive_gateway NOLOGIN; CREATE ROLE tec_archive_outsider NOLOGIN;'
+          psql -X -v ON_ERROR_STOP=1 -c 'GRANT CREATE ON DATABASE tec_test TO tec_archive_owner;'
+          psql -X -v ON_ERROR_STOP=1 -f sync/db/archive-evaluation.sql
+      - name: Verify archive v3 through Fetch and separate PostgreSQL
+        env:
+          TEC_DISPOSABLE_DB: '1'
+        run: node tests/archive-db-evaluation.mjs
+  lock-and-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: evaluation/supabase/edge-driver
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require reviewed committed lock
+        run: |
+          test -f package-lock.json
+          echo 'a23113aaaed839f054e04aceed55124f5431b48c' | grep -qx "$(git hash-object package-lock.json)"
+          node -e 'const p=require("./package-lock.json");if(p.packages["node_modules/pg"].version!=="8.23.1")process.exit(1);for(const [k,v] of Object.entries(p.packages)){if(k&&(!v.integrity||!v.resolved?.startsWith("https://registry.npmjs.org/")||v.hasInstallScript))throw Error("Unreviewed dependency: "+k)}'
+          echo LOCK_BEGIN
+          base64 -w0 package-lock.json
+          echo
+          echo LOCK_END
+      - name: Install candidate without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=low
+      - name: Verify actual Node package exports without connecting
+        run: node --input-type=module -e 'import pg from "pg"; if(typeof pg.Pool!=="function"||typeof pg.Client!=="function")throw Error("driver exports mismatch"); const p=new pg.Pool({max:1});await p.end()'
+  disposable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: tec_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ci-only-password
+      PGDATABASE: tec_test
+      TEC_DISPOSABLE_DB: '1'
+      TEC_TEST_CA: /tmp/tec-fixture-ca.pem
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Enable TLS in disposable service
+        env:
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          openssl req -new -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout "$RUNNER_TEMP/tec-fixture-key.pem" -out "$TEC_TEST_CA" 2>/dev/null
+          docker cp "$TEC_TEST_CA" "$SERVICE_ID":/tmp/tec-ca.pem
+          docker cp "$RUNNER_TEMP/tec-fixture-key.pem" "$SERVICE_ID":/tmp/tec-key.pem
+          docker exec -u root "$SERVICE_ID" sh -c 'chown postgres:postgres /tmp/tec-key.pem /tmp/tec-ca.pem; chmod 600 /tmp/tec-key.pem; chmod 644 /tmp/tec-ca.pem'
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl_cert_file='/tmp/tec-ca.pem';"
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl_key_file='/tmp/tec-key.pem';"
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl=on;"
+          docker restart "$SERVICE_ID" >/dev/null
+          for i in $(seq 1 30); do
+            if pg_isready -h localhost -p 5432 >/dev/null; then break; fi
+            sleep 1
+          done
+          test "$(psql -X -qAt -c 'show ssl')" = on
+      - name: Set up exact restricted roles and schema in disposable database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c "CREATE ROLE tec_archive_owner NOLOGIN; CREATE ROLE tec_archive_gateway NOLOGIN; CREATE ROLE tec_archive_runtime LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS PASSWORD 'synthetic-runtime-only-password-2026'; GRANT tec_archive_gateway TO tec_archive_runtime; GRANT CREATE ON DATABASE tec_test TO tec_archive_owner;"
+          psql -X -v ON_ERROR_STOP=1 -f sync/db/archive-evaluation.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON DATABASE tec_test FROM tec_archive_owner;'
+      - name: Install exact audited dependency lock
+        working-directory: evaluation/supabase/edge-driver
+        run: |
+          test "$(git hash-object package-lock.json)" = a23113aaaed839f054e04aceed55124f5431b48c
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Actual Node TLS and login test
+        run: node evaluation/supabase/edge-driver/live-driver-ci.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Standalone Deno compatibility test (not hosted Edge)
+        working-directory: evaluation/supabase/edge-driver
+        run: deno run --node-modules-dir=manual --cached-only --no-lock --allow-read --allow-env --allow-net=localhost:5432,127.0.0.1:5432 live-driver-ci.mjs
+      - name: Build and smoke disabled hosted bundle (no provider or database)
+        run: |
+          set -eu
+          bundle="$RUNNER_TEMP/tec-disabled-edge-bundle"
+          node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle"
+          cd "$bundle"
+          deno cache --config deno.json --frozen index.ts smoke.mjs
+          test -s deno.lock
+          test "$(git hash-object deno.lock)" = 0c2fc47485d7e10ce3e52128f93e0484974e6f40
+          deno check --config deno.json --frozen index.ts
+          deno run --config deno.json --frozen --cached-only --allow-env --allow-read smoke.mjs
+      - name: Verify activation gate and build candidate without deployment
+        run: |
+          set -eu
+          node --test tests/staging-activation.test.mjs
+          bundle="$RUNNER_TEMP/tec-activation-candidate"
+          node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle" --activation-candidate
+          cd "$bundle"
+          deno cache --config deno.json --frozen index.ts
+          deno check --config deno.json --frozen index.ts
+          test -s evaluation/supabase/staging-activation.mjs
+      - name: Package the reviewed disabled and synthetic-only activation candidates
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          for bundle in tec-disabled-edge-bundle tec-activation-candidate; do
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$bundle" | gzip -n > "$bundle.tar.gz"
+            sha256sum "$bundle.tar.gz"
+          done
+          sha256sum tec-disabled-edge-bundle.tar.gz tec-activation-candidate.tar.gz > OWNER_EDGE_SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TEC-OwnerPilot-Edge-candidates-NOT-DEPLOYED
+          path: |
+            ${{ runner.temp }}/tec-disabled-edge-bundle.tar.gz
+            ${{ runner.temp }}/tec-activation-candidate.tar.gz
+            ${{ runner.temp }}/OWNER_EDGE_SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
+  windows:
+    needs: browser
+    runs-on: windows-2025
+    timeout-minutes: 50
+    env:
+      TEC_DISTRIBUTION_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: a3c305f207b3dd64a675352b46f4275344d65b3a
+          path: af-reviewed-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: moyashimisosoup/app-factory
+          ref: 3f03293681cd914422b4d05681436696d79bd8bf
+          path: af-license-record
+          sparse-checkout: |
+            LICENSES/AF-WINDOWS-MIT.txt
+            docs/WINDOWS_LICENSE_SCOPE.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tec-unified-web-0619
+          path: evaluation/supabase/pilot-dist
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/distribution_evaluation.py audit
+      - run: python desktop/generate_app_icon.py --check
+      - name: Build the normal desktop executable with the shared Web bundle
+        shell: pwsh
+        run: |
+          if ((dotnet --version).Trim() -ne '10.0.405') { throw 'SDK mismatch' }
+          $bundle=Resolve-Path evaluation/supabase/pilot-dist
+          $target=Join-Path $env:RUNNER_TEMP 'tec-compact-new'
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror:MSB3277 -c Release -r win-x64 --self-contained true -o $target "-p:TecCloudPilotAssets=$bundle"
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $target 'TimeEstimateChecker.dll')).Version.ToString(3) -ne '0.6.19') { throw 'Version mismatch' }
+      - run: python distribution/collect_release_notices.py
+      - run: python distribution/build_unified_preview.py
+      - name: Acquire exact previous public Setup and update without authentication
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'tec-old-0618'
+          New-Item -ItemType Directory $dir | Out-Null
+          $prefix='https://github.com/moyashimisosoup/time-estimate-checker/releases/download/'
+          foreach ($f in @('manifest.json','timeestimatechecker-preview-update.zip')) {
+            Invoke-WebRequest -Uri ($prefix+'v0.6.18-preview/'+$f) -OutFile (Join-Path $dir $f)
+          }
+          $setup='TimeEstimateChecker-Preview-Setup-0.6.18.exe'
+          Invoke-WebRequest -Uri ($prefix+'setup-v0.6.18-preview/'+$setup) -OutFile (Join-Path $dir $setup)
+      - name: Test actual app-only update, network Setup, rollback and record retention
+        run: python distribution/build_network_setup_0619.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-unified-app-0619
+          path: ${{ runner.temp }}/tec-compact-delivery/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-unified-setup-0619
+          path: ${{ runner.temp }}/tec-network-setup-delivery/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tec-unified-notices-0619
+          path: ${{ runner.temp }}/tec-release-notice-review/
+          if-no-files-found: error
+          retention-days: 7
