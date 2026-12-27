@@ -4,6 +4,7 @@ const assert=(v,m)=>{if(!v)throw Error(m);};
 const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
 const load=()=>new Promise(resolve=>{frame.onload=resolve;frame.src="../index.html";});
 try{
+ localStorage.removeItem("time-estimate-checker.v1"); // An earlier page may have left synthetic records.
  await load();let w=frame.contentWindow,d=w.document;
  d.getElementById("historyToggle").click();assert(!d.getElementById("historyPanel").hidden,"history opens");assert(d.getElementById("accuracyChart").textContent.includes("記録"),"empty chart");assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"empty analysis does not overflow");
  const c=w.makeCore(),now=Date.now(),day=86400000,rs=[];
