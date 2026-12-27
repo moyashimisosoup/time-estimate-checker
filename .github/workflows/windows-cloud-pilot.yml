@@ -1,7 +1,7 @@
 name: Windows disabled cloud-pilot package evaluation
 on:
   pull_request:
-    paths: ['desktop/CloudPilotPolicy.cs','desktop/Program.cs','desktop/TimeEstimateChecker.csproj','evaluation/supabase/build-pilot.mjs','evaluation/supabase/pilot-entry.mjs','evaluation/supabase/prepare-windows-pilot.mjs','evaluation/supabase/compare-pilot-builds.mjs','sync/**','index.html','.github/workflows/windows-cloud-pilot.yml']
+    paths: ['desktop/CloudPilotPolicy.cs','desktop/Program.cs','desktop/TimeEstimateChecker.csproj','evaluation/supabase/build-pilot.mjs','evaluation/supabase/pilot-entry.mjs','evaluation/supabase/prepare-windows-pilot.mjs','evaluation/supabase/compare-pilot-builds.mjs','evaluation/supabase/check-stage2-pilot.mjs','evaluation/supabase/package.json','evaluation/supabase/package-lock.json','docs/SYNC_STAGE2_PLAN.md','sync/**','index.html','.github/workflows/windows-cloud-pilot.yml']
 permissions:
   contents: read
 jobs:
@@ -45,6 +45,11 @@ jobs:
           }
           if ((Get-Content "$assets/pilot-runtime.json" -Raw).Trim() -ne 'null') { throw 'Unexpected configuration' }
           if ([IO.File]::ReadAllText("$assets/index.html").Contains("`r")) { throw 'Line endings changed; this package cannot match the private build' }
+      - name: Verify the packaged Stage 2 pilot against the approved plan
+        if: github.head_ref == 'candidate/unified-preview-0619'
+        shell: pwsh
+        run: |
+          node evaluation/supabase/check-stage2-pilot.mjs docs/SYNC_STAGE2_PLAN.md evaluation/supabase/pilot-dist "${{ runner.temp }}/tec-disabled-pilot/assets"
       - name: Actual WebView2 smoke with local SDK and disabled authentication
         shell: pwsh
         run: |

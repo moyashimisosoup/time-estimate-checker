@@ -13,14 +13,20 @@
 ## 使うもの
 | 項目 | 値 |
 |---|---|
-| コード | `8a03554`。以後の変更はこの文書などの説明だけ |
-| 画面一式の照合値（iPhone用・Windows用とも） | `e0f44c89b663ab616b74b70d235dc7a3c6fd3d501177472329521e1811bcf93e` |
+| コード | `8a03554b38e26b91e2f70f2eda52ca37399a6971` |
+| 画面一式の照合値（iPhone用・Windows用とも） | `7b4c4d3ceb99472f3cfbae7df8486b9fb239b9ad2a02d3cee72515b8ddbc5282` |
 | サーバー一式 | **変更なし。** 作り直しても `index.ts`、`gateway.mjs`、`deno.lock` の SHA256 が[第1段階](SYNC_ACTIVATION_STAGE1.md)と一致した。配備し直さない |
 | 接続元、アカウント、認証の条件 | 第1段階と同じ |
 | Windowsの本体 | CI「Windows disabled cloud-pilot package evaluation」の成果物 `tec-windows-pilot-disabled`（接続設定なし、未署名） |
 | 架空記録 | A：`tec-owner-pilot-fixture-001`、B：`tec-owner-pilot-fixture-002`。見積もり10分・実績12分。画面とサーバーの両方が、この内容以外を拒否する |
 
 第1段階の画面（`0ea7b51d…`）から変えた理由：メールを見に行くとログイン操作が失われる問題を直し、架空記録の用意と通信断の案内を加え、今の手順に要るボタンだけが出る画面にしたため。第1段階の画面のまま行うこともできるが、ログインをやり直す回数が増える。
+
+### 照合値の根拠
+
+コード行のコミットを LF で新規取得し、固定された依存関係で `build-pilot.mjs` を実行した。無効構成と検証用の Safari・Windows 構成の各ビルドを `compare-pilot-builds.mjs` で照合した。設定2ファイルを除く21件の SHA256 は、保存済みの両端末用マニフェストと [LF 修正後の Windows CI 成果物](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/51951659198) にファイル単位で一致した。直前の候補 `182d4ca` から変わったのは、画面の段階表示を実装した `sync/auth-panel.mjs` と `sync/review-panel.mjs` の2件だった。
+
+旧照合値 `e0f44c89…` は `bede380` で初めて記載された。生成時のマニフェストと手順は確認できず、修正前の Windows CI の CRLF ビルド、amend 前の `40e0af2` の LF ビルドとも照合値が異なる。
 
 ## 準備
 ### Dot
@@ -30,7 +36,7 @@
 4. サーバーの記録が0件、利用者が1人であることを読み取る。
 
 ### Claude
-1. 改行の変換を止めたあと（`8a03554` の次の次のコミット以後）のCIが成功したら、その成果物を本人のPCのリポジトリの外に取得する。
+1. PR #99 の Windows CI で、生成時と本体に同梱した画面一式の照合値が両方ともこの計画書の値に一致したことを確認し、その成果物を本人のPCのリポジトリの外に取得する。
 2. `node evaluation/supabase/prepare-windows-pilot.mjs <成果物> <Windows用フォルダー> <新しいフォルダー>` で組み立てる。通信はしない。同じ候補でないとき、保存場所を分ける前の本体のとき、出力先が既にあるときは止まる。
 3. 表示された照合値が上の表と一致することを確かめる。
 
