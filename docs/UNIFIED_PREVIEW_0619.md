@@ -1,4 +1,14 @@
-# v0.6.19 通常統合版プレビュー候補（未公開）
+# v0.6.19 通常統合版プレビュー（2026-12-29 公開）
+
+公開の記録：Windows版は `8d55b14`、実行 [52536542979](https://github.com/moyashimisosoup/time-estimate-checker/actions/runs/52536542979)。公開ページは gh-pages `cf0e55a` で、Windows版と同じWebファイルを使う。戻すときは gh-pages の `25784fa`（前の画面）か `4116adf`（0.6.18）の内容を新しいコミットで置く。実機での確認は未実施。
+
+| ファイル | SHA-256 |
+|---|---|
+| manifest.json | `5e1fa1abafdd43dcfd0c96c67a57db561b0371a011741b08fd21a9667d1dcf6c` |
+| timeestimatechecker-preview-update.zip | `1e2299bd6d943b3debae3dce579d061acee1465685115f1ccb89ae336880b003` |
+| TimeEstimateChecker-Preview-Setup-0.6.19.exe | `d1d5b3de3147465c8586c525da542bcf5d164490fc23f6d3bd337144e30ee4a2` |
+
+以下は公開前の候補の記録。
 
 2026-12-23 JST。土台は #98 の HEAD 5d39ff1（公開版 v0.6.18-preview = c3a1af3 の3コミット先）。同期は無効（設定 null）のまま。公開・配備・クラウドの変更は行っていない。画像と試験はすべて架空の記録。
 
@@ -88,7 +98,7 @@
 | 自動試験 | PR に実行結果を記載 |
 | 実端末試験 | 未実施（iPhone Safari、Windows実機の複数画面・DPI・スリープ・IME） |
 | 実クラウド同期 | 未実施（承認待ち） |
-| 公開 | 未実施（承認待ち） |
+| 公開 | 2026-12-29 に公開ページとWindows版を公開（同期は無効） |
 
 ## 残課題
 - 実機で確かめるもの：日本語IMEの確定Enter、画面の抜き差し、DPIの違う画面間の移動、スリープ復帰後の時刻、強制終了後の復元、iPhoneの入力時の拡大と下端の余白。
