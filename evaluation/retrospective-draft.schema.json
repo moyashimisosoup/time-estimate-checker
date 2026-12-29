@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "APP-038 retrospective draft (synthetic evaluation)",
+  "description": "Single candidate only; not saved data. Calendar, offset, ordering, precision and future restrictions are checked by the app adapter.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "title",
+    "start",
+    "end",
+    "zone",
+    "time_precision"
+  ],
+  "properties": {
+    "kind": {
+      "const": "retrospective"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "start": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "end": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "zone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "time_precision": {
+      "enum": [
+        "exact",
+        "approximate",
+        "unknown"
+      ]
+    }
+  }
+}
