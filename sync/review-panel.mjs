@@ -1,4 +1,4 @@
-import {isOwnerFixtureRecord} from "./owner-pilot-fixture.mjs";
+import {isOwnerFixtureRecord,isOwnerFixtureId} from "./owner-pilot-fixture.mjs";
 // Evaluation UI only. No provider, credentials, network or live-store writer here.
 // The owner supplies a verified current session and a fresh local archive reader.
 export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecovery=null,applyServerVersion=null,previewImport=null,applyImport=null,ownerFixtureOnly=false}){
@@ -36,7 +36,7 @@ export function mountSyncReview(root,{getSession,readSource,savePatch,saveRecove
   finally{busy=false;controls();}
  }
  async function source(s){current(s);const data=await readSource();current(s);return structuredClone(data);}
- async function outboundSource(s){const data=await source(s);if(!ownerFixtureOnly)return data;const records=data.records.filter(r=>r?.id==="tec-owner-pilot-fixture-001");if(records.length>1||!records.every(isOwnerFixtureRecord))throw Error("only exact synthetic fixture may be sent");return {schema_version:1,active:null,records,predictionTrials:[]};}
+ async function outboundSource(s){const data=await source(s);if(!ownerFixtureOnly)return data;const records=data.records.filter(r=>isOwnerFixtureId(r?.id));if(records.length>2||new Set(records.map(r=>r.id)).size!==records.length||!records.every(isOwnerFixtureRecord))throw Error("only exact synthetic fixture may be sent");return {schema_version:1,active:null,records,predictionTrials:[]};}
  async function refresh(s){reset();if(!s){msg("同期は未接続です。通常の計測はそのまま使えます。");return;}const p=await s.status();current(s);msg("未送信 "+p.pending+"件・競合 "+p.conflicts+"件・確認済み "+p.acknowledged+"件");}
  button("refresh","状態を確認",refresh);
  button("migration","この端末の記録を確認",async s=>{

@@ -1,7 +1,7 @@
 {
-  "version": "0.6.18-preview",
-  "source": "c3a1af395b514c872fadf7a413a5122de745dd2d",
-  "build_run": 50482080136,
+  "version": "0.6.19-preview",
+  "source": "1ad56577821bc0c4ce7a9c8ffb1f2c31c27a47cb",
+  "build_run": 52099076214,
   "cloud": "disabled",
-  "artifact_sha256": "faad367c54a3fb05f53e29d4932dc55e3d36e6f7b1e34649f3755a13b5aff93c"
+  "manifest_sha256": "e555b676f43d27efaf7ab30aed696492f37d63ce19ba8fcaefd94c06269e7adf"
 }

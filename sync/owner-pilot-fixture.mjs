@@ -27,10 +27,12 @@ const A={
   "active": 720000,
   "paused": 0
 };
-const B={...A,title:"【架空】同期検収 B（競合）"};
-export const fixtureRecord=(variant="A")=>structuredClone(variant==="B"?B:A);
+const B={...A,id:"tec-owner-pilot-fixture-002",title:"【架空】同期検収 B"};
+const conflictA={...A,title:"【架空】同期検収 A（競合）"};
+export const isOwnerFixtureId=id=>id===A.id||id===B.id;
+export const fixtureRecord=(variant="A")=>structuredClone(variant==="B"?B:variant==="conflictA"?conflictA:A);
 export const fixturePatch=(variant="A")=>({schema_version:1,active:null,records:[fixtureRecord(variant)],predictionTrials:[]});
 const unit=record=>({archiveVersion:1,id:record.id,status:"completed",record,trial:null});
-const allowed=new Set([canonical(unit(A)),canonical(unit(B))]);
+const allowed=new Set([canonical(unit(A)),canonical(unit(B)),canonical(unit(conflictA))]);
 export const isOwnerFixture=raw=>{try{return allowed.has(canonical(raw));}catch{return false;}};
 export const isOwnerFixtureRecord=raw=>isOwnerFixture(unit(raw));

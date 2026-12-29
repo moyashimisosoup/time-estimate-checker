@@ -3,8 +3,8 @@
   "active": null,
   "records": [
     {
-      "id": "tec-owner-pilot-fixture-001",
-      "title": "【架空】同期検収 B（競合）",
+      "id": "tec-owner-pilot-fixture-002",
+      "title": "【架空】同期検収 B",
       "initialEstimateMs": 600000,
       "estimateBasis": "elapsed",
       "entryMode": "prospective",

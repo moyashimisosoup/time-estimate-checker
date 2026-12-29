@@ -13,7 +13,7 @@ export function ownerFixtureFetch(baseUrl,fetcher=globalThis.fetch){
   if(endpoint===baseUrl+"v3/push"){
    if(body?.protocol!==3||body.baseRevision!==0||body.recordId!==body.record?.id||!isOwnerFixture(body.record))throw Error("only exact synthetic create may be sent");
   }else if(endpoint===baseUrl+"v3/pull"){
-   if(![0,1].includes(body?.cursor))throw Error("owner pilot cursor rejected");
+   if(![0,1,2].includes(body?.cursor))throw Error("owner pilot cursor rejected");
   }else throw Error("owner pilot endpoint rejected");
   return fetcher(url,init);
  };
@@ -23,7 +23,7 @@ async function start(){
  const origin=new URL(config.frontendOrigin);
  if(origin.protocol!=="https:"||origin.origin!==config.frontendOrigin||origin.origin!==location.origin||origin.hostname.endsWith(".github.io")||origin.hostname==="github.io"||origin.hostname==="localhost"||window.top!==window)throw Error("dedicated pilot origin required");
  if(typeof window.supabase?.createClient!=="function"||typeof window.connectLiveAuth!=="function"||typeof window.makeCore!=="function")throw Error("pilot bundle missing");
- const db=await openOutbox(indexedDB,"tec-owner-pilot-v1");
+ const db=await openOutbox(indexedDB,"tec-owner-pilot-v2");
  try{
   const adapter=archiveAdapter(window.makeCore());
  const restricted={...adapter,validate(unit){if(!isOwnerFixture(unit))throw Error("synthetic fixture required");adapter.validate(unit);}};
