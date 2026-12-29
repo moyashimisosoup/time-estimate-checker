@@ -114,3 +114,14 @@ test("Fetch runtime fails closed on missing adapters and hides storage errors",a
  const res=await handle(new Request("https://evaluation.invalid/v2/pull",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token()},body:JSON.stringify({cursor:0,limit:1})}));
  assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:"retry_later"});
 });
+
+test("WebCrypto adapter rejects private fields and weak RSA without weakening JWT checks",async()=>{
+ const key=jwks.keys[0];
+ for(const field of ["d","p","q","dp","dq","qi","oth","priv"]){
+   assert.throws(()=>identityVerifier({issuer,audience,jwks:{keys:[{...key,[field]:undefined}]}}),/invalid public key/);
+ }
+ const weak=generateKeyPairSync("rsa",{modulusLength:1024});
+ assert.throws(()=>identityVerifier({issuer,audience,jwks:{keys:[{...weak.publicKey.export({format:"jwk"}),kid:"weak",alg:"RS256"}]}}),/weak public key/);
+ const invalid=identityVerifier({issuer,audience,jwks:{keys:[{...key,x:Buffer.alloc(32).toString("base64url"),y:Buffer.alloc(32).toString("base64url")}]},now:()=>now});
+ assert.equal(await invalid(token()),null);
+});
