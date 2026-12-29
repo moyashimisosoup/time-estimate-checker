@@ -52,7 +52,7 @@ try{
  w.localStorage.setItem(tint,"150");await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("tintToggle").click();d.querySelector('[data-tint-hue=""]').click();assert(w.localStorage.getItem(tint)===null&&plot()===standard,"standard returns exactly");
  await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();
  assert($("records").children.length===15&&!$("recordsMore").hidden,"first page only");
- $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");
+ $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");edit.closest("details").open=true;assert(edit.getBoundingClientRect().width>0&&edit.getBoundingClientRect().right<=$("records").getBoundingClientRect().right+1,"correction stays inside the list");
  $("recordsMore").click();assert($("records").children.length===41&&$("recordsMore").hidden&&!edit.hidden,"more records keep an open correction");
  assert($("coverageDetail").textContent.includes("止め忘れ"),"unusual record is offered for review");
  assert(d.documentElement.scrollWidth<=321,"320px does not overflow");
