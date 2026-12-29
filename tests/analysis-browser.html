@@ -4,18 +4,30 @@ const assert=(v,m)=>{if(!v)throw Error(m);};
 const frame=document.createElement("iframe");frame.width="390";frame.height="844";document.body.append(frame);
 const load=()=>new Promise(resolve=>{frame.onload=resolve;frame.src="../index.html";});
 try{
+ localStorage.removeItem("time-estimate-checker.v1"); // An earlier page may have left synthetic records.
  await load();let w=frame.contentWindow,d=w.document;
- d.getElementById("historyToggle").click();assert(!d.getElementById("historyPanel").hidden,"history opens");assert(d.getElementById("accuracyChart").textContent.includes("記録"),"empty chart");
+ d.getElementById("historyToggle").click();assert(!d.getElementById("historyPanel").hidden,"history opens");assert(d.getElementById("accuracyChart").textContent.includes("記録"),"empty chart");assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"empty analysis does not overflow");
  const c=w.makeCore(),now=Date.now(),day=86400000,rs=[];
  for(let i=0;i<12;i++){const t=now-(14-i)*day;let r=c.start("fixture"+i,"same",60000,t,"Asia/Tokyo",-540);r=c.transition(r,"pause",t+10000);r=c.transition(r,"resume",t+20000);r=c.transition(r,"complete",t+(i<6?120000:60000));rs.push(r);}
  const raw=JSON.stringify({schema_version:1,active:null,records:rs});w.localStorage.setItem("time-estimate-checker.v1",raw);
  await load();w=frame.contentWindow;d=w.document;d.getElementById("historyToggle").click();
  assert(d.getElementById("accuracyChart").querySelector("svg"),"actual chart");
- const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===4,"four analysis destinations");
- for(const key of ["patterns","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
+ const nav=d.getElementById("analysisNav");assert(nav.querySelectorAll("button").length===5,"five analysis destinations");
+ for(const key of ["patterns","change","forecast","archive","overview"]){nav.querySelector('[data-analysis-jump="'+key+'"]').click();assert(d.activeElement.id===key+"Heading","section heading focus "+key);}
  assert(d.querySelector("#patterns .group-row"),"task breakdown is visible first");
+ const firstTask=d.querySelector("#groupTask .group-row");assert(firstTask.classList.contains("top")&&d.getElementById("patternsAnswer").textContent.includes("「"+firstTask.querySelector(".group-name").firstChild.data+"」"),"the answer is the first, marked row");
+ const settle=async key=>{for(let i=0;i<40&&here()!==key;i++)await new Promise(r=>setTimeout(r,50));},here=()=>[...nav.querySelectorAll("[aria-current]")].map(b=>b.dataset.analysisJump).join();
+ for(const key of ["patterns","change","forecast","archive"]){d.getElementById(key).scrollIntoView();await settle(key);const top=nav.getBoundingClientRect().top;assert(here()===key&&top>=0&&top<20&&d.getElementById(key+"Heading").getBoundingClientRect().top>=nav.getBoundingClientRect().bottom,"bar stays, marks and does not cover "+key+" "+here()+" "+top);}
+ w.scrollTo(0,0);await settle("overview");assert(here()==="overview","back at the first question");
+ const all=[...d.querySelectorAll("[id]")].map(x=>x.id);assert(new Set(all).size===all.length,"ids are unique");
+ assert([...d.querySelectorAll(".analysis-region")].map(x=>x.id).join()==="overview,patterns,change,forecast,archive"&&[...d.querySelectorAll(".analysis-region")].every(x=>x.querySelectorAll(".lead").length===1),"one leading card per question");
+ assert(d.getElementById("overviewAnswer").textContent.startsWith("見積もりより長くかかる傾向です。12件")&&d.getElementById("patternsAnswer").textContent.includes("「same」")&&d.getElementById("changeAnswer").textContent.includes("小さくなっています。100% → 0%"),"each answer matches its numbers");
  assert(d.getElementById("archive").contains(d.getElementById("retroToggle")),"retrospective under archive");
  assert(d.querySelector(".log-times.has-pause").children.length===5,"paused record keeps breakdown");
+ const entries=[...d.querySelectorAll("#records .log-entry")];assert(entries.length===12&&entries.every(x=>!x.querySelector("details").open&&x.querySelector("summary .time-budget-track")&&!x.querySelector("summary button")),"each record starts as one line and one bar");
+ const seen=x=>x.checkVisibility();assert([...d.querySelectorAll(".analysis-section-head")].every(x=>!x.querySelector("p")),"a question needs no explanation under it");
+ const caution=[...d.querySelectorAll("#improvementHints small")].find(x=>x.textContent.includes("原因や効果を示すものではありません"));assert(caution&&!seen(caution),"caution is kept, folded");caution.closest("details").open=true;assert(seen(caution),"caution opens with its hint");
+ assert(d.getElementById("forecast").textContent.includes("保証ではありません")&&d.getElementById("forecast").textContent.includes("自動では使われません"),"limits of the estimate are kept");
  assert(d.documentElement.scrollWidth<=frame.clientWidth+1,"narrow analysis does not overflow");
 
  assert(d.getElementById("calibrationCompare").textContent.includes("100%")&&d.getElementById("matchedTasks").textContent.includes("same"),"comparison");

@@ -20,15 +20,39 @@ try{
  const cluster=marks().find(m=>/付近に/.test(m.getAttribute("aria-label")));cluster.focus();enter(cluster);
  assert($("scatterDetail").querySelectorAll(".point-row").length>1,"overlapping records are listed");
  const outside=d.querySelector(".outside-dot").closest(".mark");outside.focus();enter(outside);$("scatterDetail").querySelector("button.point-row").click();
- assert(d.activeElement.closest(".log-entry")?.textContent.includes("止め忘れ"),"detail opens that record even beyond the first page");
+ assert(d.activeElement.closest(".log-entry")?.textContent.includes("止め忘れ")&&d.activeElement.closest("details").open,"detail opens that record even beyond the first page");
  for(const k of ["week","hour","length","task"]){d.querySelector('[data-breakdown="'+k+'"]').click();assert(d.querySelectorAll(".breakdown-card [id^=group]:not([hidden])").length===1,"one breakdown at a time "+k);}
  const row=[...d.querySelectorAll("#groupTask .group-row")].find(b=>b.textContent.includes("<b>記号</b>"));assert(row,"names stay text");row.click();
  assert(!$("recordFilter").hidden&&[...d.querySelectorAll("#records .log-name")].every(x=>x.textContent==="<b>記号</b>"),"breakdown narrows the records");
  assert(d.activeElement.id==="archiveHeading","focus follows to the records");
+ assert(d.querySelectorAll("#groupTask .group-track").length&&[...d.querySelectorAll("#groupTask .group-track")].every(x=>x.children.length===1),"one bar per row");
  $("recordFilterClear").click();assert($("recordFilter").hidden,"filter clears");
+ // The headline is drawn from the same numbers as the text beside it.
+ assert(d.querySelector("#senseDial .dial-hand")&&$("senseSteps").textContent.includes("約"),"dial shows an example length");
+ assert(d.querySelectorAll("#onTimeTally i:not(.off)").length===Math.round(parseInt($("onTime").textContent)/10),"tally matches the rate");
+ assert(d.querySelectorAll("#recentGaps rect").length===10,"ten latest differences");
+ assert(d.querySelectorAll("#predictionOutput .analysis-row").length===3,"own and corrected estimates share one scale");
+ // Weekday by time of day: every used record sits in exactly one cell, and a cell opens its own records.
+ const cells=[...d.querySelectorAll("#whenGrid button")],count=b=>Number(b.getAttribute("aria-label").match(/(\d+)件/)[1]);
+ assert(cells.reduce((sum,b)=>sum+count(b),0)===41,"cells cover every estimated record");
+ cells[0].click();assert($("recordFilter").textContent.includes(count(cells[0])+"件"),"cell narrows to the same number of records");$("recordFilterClear").click();
+ // The desktop version is one folded line at the end of the analysis, for Windows browsers only.
+ const windowsUA="Mozilla/5.0 (Windows NT 10.0; Win64; x64)",phoneUA="Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)",offer=$("desktopOffer");
+ assert(w.offersDesktop(windowsUA,false)&&!w.offersDesktop(windowsUA,true)&&!w.offersDesktop(phoneUA,false),"offered only in a Windows browser");
+ assert(offer.hidden===!w.offersDesktop(w.navigator.userAgent,false)&&!offer.open&&$("historyPanel").lastElementChild===offer&&!$("setup").contains(offer),"folded and last");
+ assert(offer.querySelector("a").href.startsWith("https://github.com/moyashimisosoup/time-estimate-checker/releases")&&offer.querySelector("a").rel.includes("noopener"),"official download page");
+ // Colour is a separate display setting. The resting screen gains no control.
+ const tint="time-estimate-checker.tint.v1",root=()=>w.document.documentElement,plot=()=>w.getComputedStyle(root()).getPropertyValue("--blue").trim();
+ assert($("setup").querySelectorAll("[data-tint-hue]").length===0&&$("tintPanel").hidden,"colour stays inside analysis");
+ const standard=plot();$("tintToggle").click();assert(!$("tintPanel").hidden&&d.querySelector('[data-tint-hue=""]').getAttribute("aria-pressed")==="true","standard is the default");
+ d.querySelector('[data-tint-hue="150"]').click();assert(w.localStorage.getItem(tint)==="150"&&plot()!==standard,"sample applies");
+ $("tintHue").value="20";$("tintHue").dispatchEvent(new w.Event("input"));assert(w.localStorage.getItem(tint)==="20"&&!d.querySelector('[data-tint-hue][aria-pressed=true]'),"any hue applies");
+ await load();w=frame.contentWindow;d=w.document;assert(root().style.getPropertyValue("--h")==="20","colour survives reload");
+ w.localStorage.setItem(tint,"red;}");await load();w=frame.contentWindow;d=w.document;assert(!root().hasAttribute("data-tint"),"damaged colour falls back to standard");
+ w.localStorage.setItem(tint,"150");await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();$("tintToggle").click();d.querySelector('[data-tint-hue=""]').click();assert(w.localStorage.getItem(tint)===null&&plot()===standard,"standard returns exactly");
  await load();w=frame.contentWindow;d=w.document;$("historyToggle").click();
  assert($("records").children.length===15&&!$("recordsMore").hidden,"first page only");
- $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");
+ $("records").querySelector("button").click();const edit=$("records").querySelector(".record-edit");assert(!edit.hidden,"correction opens");edit.closest("details").open=true;assert(edit.getBoundingClientRect().width>0&&edit.getBoundingClientRect().right<=$("records").getBoundingClientRect().right+1,"correction stays inside the list");
  $("recordsMore").click();assert($("records").children.length===41&&$("recordsMore").hidden&&!edit.hidden,"more records keep an open correction");
  assert($("coverageDetail").textContent.includes("止め忘れ"),"unusual record is offered for review");
  assert(d.documentElement.scrollWidth<=321,"320px does not overflow");
