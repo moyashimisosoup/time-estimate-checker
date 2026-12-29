@@ -1,12 +1,12 @@
-name: Unified v0.6.19 candidate regression (no publishing)
+name: Unified v0.6.19 preview build and deployment
 on:
   push:
-    branches: ['candidate/unified-preview-0619']
+    branches: ['release/v0.6.19-preview']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: tec-unified-preview-0619
+  group: tec-preview-publish
   cancel-in-progress: false
 jobs:
   browser:
@@ -334,3 +334,35 @@ jobs:
           path: ${{ runner.temp }}/tec-release-notice-review/
           if-no-files-found: error
           retention-days: 7
+  publish:
+    needs: [browser,windows,database,disposable,lock-and-audit]
+    if: github.repository == 'moyashimisosoup/time-estimate-checker' && github.ref == 'refs/heads/release/v0.6.19-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TEC_UNIFIED_APPROVAL: owner-requested-preview-deployment-disabled-cloud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tec-unified-app-0619
+          path: ${{ runner.temp }}/tec-release/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: tec-unified-setup-0619
+          path: ${{ runner.temp }}/tec-release/setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: tec-unified-notices-0619
+          path: ${{ runner.temp }}/tec-release/notice
+      - uses: actions/download-artifact@v4
+        with:
+          name: tec-unified-web-0619
+          path: ${{ runner.temp }}/tec-release/web
+      - run: python distribution/publish_unified_0619.py "${{ runner.temp }}/tec-release"
