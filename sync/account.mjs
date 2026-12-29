@@ -54,6 +54,13 @@ export function accountController({issuer,audience,verifyIdentity,outbox,baseUrl
   };
   let prepared=null,reflectionPreview=null,revisionPreview=null,conflictPreview=null,adoptionPreview=null;
   const session={
+   key,
+   // Automatic sync decides from these. base holds, per record, the last version that this device and the server agreed on.
+   async view(){const {snapshot:s}=await scoped.read(key);live();return structuredClone({acknowledged:s.acknowledged,pending:s.pending.map(p=>p.recordId),conflicts:s.conflicts.map(c=>c.recordId),base:s.base??{}});},
+   async remember(base){
+    require(base&&typeof base==="object"&&Object.entries(base).every(([k,v])=>validId(k)&&/^[0-9a-f]{64}$/.test(v)),"invalid base versions");
+    const saved=await scoped.read(key);require(await scoped.compareAndSet(key,saved.version,{...saved.snapshot,base}),"snapshot changed; retry");live();
+   },
    async status(){const {snapshot}=await scoped.read(key);live();return {pending:snapshot.pending.length,conflicts:snapshot.conflicts.length,acknowledged:snapshot.acknowledged.length,cursor:snapshot.cursor};},
    async enqueue(record,opId){const saved=await scoped.read(key);const next=await stage(saved.snapshot,record,opId,validate);live();require(await scoped.compareAndSet(key,saved.version,next),"snapshot changed; retry");live();},
    async previewMigration(source){

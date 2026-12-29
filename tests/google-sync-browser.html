@@ -1,0 +1,62 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Google sync in the real page</title><iframe id="app" style="width:320px;height:780px"></iframe><script type="module">
+import {connectGoogleSync,startGoogleSync} from "../sync/google-entry.mjs";
+import {CONFIG,fakeGoogleSync} from "./fake-google-sync.mjs";
+const check=(v,m)=>{if(!v)throw Error(m);},key="time-estimate-checker.v1",database="tec-google-"+crypto.randomUUID();
+const until=async(f,m)=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error("timeout: "+m);};
+const copy=x=>JSON.parse(JSON.stringify(x));
+try{
+ localStorage.clear();sessionStorage.clear();
+ const frame=document.querySelector("#app");let w,$,link=null,address=null,server=null;
+ async function load(query=""){link?.dispose();const loaded=new Promise(r=>frame.onload=r);frame.src="../index.html"+(query||"?"+crypto.randomUUID());await loaded;w=frame.contentWindow;$=id=>w.document.getElementById(id);}
+ const connect=async()=>{link=await connectGoogleSync(CONFIG,{win:w,fetcher:server.fetcher,go:a=>{address=a;},database});};
+ const panel=()=>$("syncPanel"),says=t=>panel().textContent.includes(t),press=t=>{const b=[...panel().querySelectorAll("button")].find(b=>b.textContent===t);check(b&&!b.disabled,"button "+t+" / "+panel().textContent);b.click();};
+ const phase=p=>until(()=>link.sync.state().phase===p&&!link.sync.state().busy,p+" / "+JSON.stringify(link.sync.state())),live=()=>JSON.parse(localStorage.getItem(key));
+ await load();const core=w.makeCore();server=await fakeGoogleSync(core);
+ check($("syncToggle").hidden&&panel().hidden&&await startGoogleSync(null,{win:w})===null,"without settings nothing appears");
+ $("title").value="finished here";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
+ const first=$("setup").innerHTML;await connect();check($("setup").innerHTML===first,"the first screen is unchanged");
+ $("historyToggle").click();check(!$("syncToggle").hidden&&panel().hidden&&server.calls.length===0,"quiet until used");
+ $("syncToggle").click();check(says("スマホとパソコンで同じ記録を")&&$("syncToggle").getAttribute("aria-expanded")==="true","introduction");
+ press("Googleでログイン");await until(()=>address,"leaves for Google");
+ // Cancelled at Google: no error, still usable.
+ await load("?error=cancelled&state="+new URL(address).searchParams.get("state"));await connect();check(!panel().hidden&&w.location.search===""&&!says("できませんでした"),"cancelled quietly");
+ address=null;press("Googleでログイン");await until(()=>address,"second attempt");
+ const old=core.transition(core.start("from-pc","made on the pc",60000,1000,"Asia/Tokyo",-540),"complete",121000);await server.otherDevice(old);
+ const before=localStorage.getItem(key);await load(server.approve(address));await connect();await phase("confirm");
+ check(w.location.search===""&&!panel().hidden&&!$("historyPanel").hidden,"returns to the card, code gone from the address");
+ check(says("記録を1つにまとめますか？")&&panel().querySelectorAll("strong")[2].textContent==="2件","counts before sending");
+ check(server.server().length===1&&localStorage.getItem(key)===before,"nothing sent or written before agreeing");
+ press("まとめる");await phase("ok");check(live().records.length===2&&server.server().length===2&&says("同期しています"),"both sides hold both");
+ check(!Object.values(localStorage).some(v=>v.includes("eyJ")),"no access token is stored");
+ // A finished task goes up by itself while the panel is closed.
+ $("syncToggle").click();$("closeHistory").click();$("title").value="second task";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();
+ await until(()=>server.server().length===3,"automatic upload");await phase("ok");check(w.document.activeElement!==$("syncToggle")&&panel().hidden,"no interruption");
+ // Another device's record and correction arrive while a timer runs.
+ $("again").click();$("title").value="running";$("form").requestSubmit();await w.writerIdle();const active=JSON.stringify(live().active);
+ await server.otherDevice(copy(core.revise(old,{title:"corrected on the pc",endAt:old.endAt,analysisExcluded:false},200000)),1);await link.sync.sync();
+ check(live().records.some(r=>r.title==="corrected on the pc")&&JSON.stringify(live().active)===active,"correction arrives, timer untouched");
+ // Offline, then back.
+ server.online=false;$("finish").click();await w.writerIdle();await phase("wait");$("historyToggle").click();$("syncToggle").click();
+ check($("syncToggle").querySelector("i").textContent==="1"&&says("つながったら送ります"),"one waiting");
+ server.online=true;w.dispatchEvent(new w.Event("online"));await phase("ok");check(server.server().length===5,"sent after reconnecting");
+ // Both corrected the same record.
+ const mine=live().records.find(r=>r.title==="second task"),longer=copy(core.revise(mine,{title:"second task",endAt:mine.endAt,analysisExcluded:true},Date.now()));
+ await server.otherDevice(longer,1);
+ const row=[...w.document.querySelectorAll("#records>li")].find(l=>l.textContent.includes("second task"));row.querySelector("details").open=true;
+ const s=live(),i=s.records.findIndex(r=>r.id===mine.id);s.records[i]=copy(core.revise(mine,{title:"renamed here",endAt:mine.endAt,analysisExcluded:false},Date.now()));link.dispose();localStorage.setItem(key,JSON.stringify(s));
+ await load();await connect();await phase("conflict");$("historyToggle").click();check($("syncToggle").querySelector("i").textContent==="!","asks with a mark only");
+ $("syncToggle").click();check(says("どちらを使いますか？")&&says("renamed here")&&[...panel().querySelectorAll("button")].find(b=>b.textContent==="これを使う").disabled,"no answer preselected");
+ panel().querySelector('[value="local"]').click();await link.sync.sync();check(panel().querySelector('[value="local"]').checked,"a background pass keeps the pick");
+ check(w.document.documentElement.scrollWidth<=frame.clientWidth&&$("closeHistory").getBoundingClientRect().right<=frame.clientWidth-14&&$("analysisHeading").getBoundingClientRect().height<40,"heading and buttons fit in one line at 320px");
+ check([...panel().children].every(c=>Math.abs((c.getBoundingClientRect().left+c.getBoundingClientRect().right)/2-(panel().getBoundingClientRect().left+panel().getBoundingClientRect().right)/2)<2),"card is centred");
+ press("これを使う");await phase("ok");check(server.server().at(-1).record.record.title==="renamed here","the chosen one is sent");
+ // The login ends elsewhere; then a logout here keeps every record.
+ server.endLogins();await load();await connect();await phase("login");$("historyToggle").click();$("syncToggle").click();const kept=localStorage.getItem(key);
+ address=null;press("Googleでログイン");await until(()=>address,"login again");await load(server.approve(address));await connect();await phase("ok");
+ panel().querySelector("details").open=true;press("この端末をログアウト");await phase("off");
+ check(localStorage.getItem(key)===kept&&!Object.keys(localStorage).some(k=>k.startsWith("google-login")||k.includes("sync.v1")),"records stay, login gone");
+ const calls=server.calls.length;w.dispatchEvent(new w.Event("tec:records"));await link.sync.sync();check(server.calls.length===calls,"no request after logout");
+ link.dispose();check($("syncToggle").hidden&&panel().hidden,"removed");localStorage.clear();sessionStorage.clear();
+ await fetch("/__result",{method:"POST",body:"PASS"});
+}catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message+" "+(e.stack??"").slice(0,600)});}
+</script></html>

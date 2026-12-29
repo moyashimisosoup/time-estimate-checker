@@ -6,7 +6,8 @@ const mutable=new Set(["title","endAt","wall","active","paused","analysisExclude
 const fixed=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!mutable.has(k)));
 const before=r=>({title:r.title,endAt:r.endAt,wall:r.wall,active:r.active,paused:r.paused,analysisExcluded:!!r.analysisExcluded,events:r.events});
 const events=r=>r.events.filter(e=>e.type!=="complete");
-function descendant(remote,local){
+// True when local is remote plus further corrections, so nothing in remote would be lost.
+export function descendant(remote,local){
  if(!same(fixed(remote),fixed(local))||!same(events(remote),events(local)))return false;
  if(same(remote,local))return true;
  const a=remote.corrections??[],b=local.corrections??[];
