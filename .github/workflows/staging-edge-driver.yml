@@ -1,7 +1,7 @@
 name: Staging Edge driver dependency evaluation
 on:
   pull_request:
-    paths: ['evaluation/supabase/edge-driver/**', 'evaluation/supabase/staging-activation.mjs', 'tests/staging-activation.test.mjs', 'sync/pilot-gateway.mjs', '.github/workflows/staging-edge-driver.yml']
+    paths: ['evaluation/supabase/edge-driver/**', 'evaluation/supabase/staging-activation.mjs', 'tests/staging-activation.test.mjs', 'sync/pilot-gateway.mjs', 'sync/google-gateway.mjs', 'evaluation/supabase/google-activation.mjs', 'tests/google-gateway.test.mjs', '.github/workflows/staging-edge-driver.yml']
 permissions:
   contents: read
 jobs:
@@ -117,6 +117,16 @@ jobs:
           deno cache --config deno.json --frozen index.ts
           deno check --config deno.json --frozen index.ts
           test -s evaluation/supabase/staging-activation.mjs
+      - name: Build and smoke the Google-login server without deployment
+        run: |
+          set -eu
+          node --test tests/google-gateway.test.mjs
+          bundle="$RUNNER_TEMP/tec-google-candidate"
+          node evaluation/supabase/edge-driver/build-edge-bundle.mjs "$bundle" --google-candidate
+          cd "$bundle"
+          deno cache --config deno.json --frozen index.ts smoke.mjs
+          deno check --config deno.json --frozen index.ts
+          deno run --config deno.json --frozen --cached-only --allow-env --allow-read smoke.mjs
       - name: Package the reviewed disabled and synthetic-only activation candidates
         run: |
           set -eu

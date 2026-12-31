@@ -1,0 +1,53 @@
+name: Windows Google sign-in evaluation (synthetic, no publishing)
+on:
+  pull_request:
+    paths: ['desktop/**','index.html','global.json','sync/**','evaluation/google/**','.github/workflows/windows-google-sync.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        settings: ['off','synthetic']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build the Web files
+        shell: pwsh
+        run: |
+          $web=Join-Path $env:RUNNER_TEMP 'tec-google-web'
+          if ('${{ matrix.settings }}' -eq 'off') { node evaluation/google/build.mjs $web }
+          else {
+            $settings=Join-Path $env:RUNNER_TEMP 'settings.json'
+            '{"login":"https://login.example.invalid","sync":"https://synthetic-does-not-exist.supabase.co/functions/v1/tec-staging-sync/","returnTo":"https://app.example.invalid/tool/"}' | Set-Content -NoNewline -Encoding utf8NoBOM $settings
+            node evaluation/google/build.mjs $web $settings
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Web build failed' }
+      - name: Build the Windows app with exactly these files
+        shell: pwsh
+        run: |
+          $target=Join-Path $env:RUNNER_TEMP 'tec-google-app'
+          dotnet publish desktop/TimeEstimateChecker.csproj -warnaserror -c Release -r win-x64 --self-contained true -o $target "-p:TecCloudPilotAssets=$(Join-Path $env:RUNNER_TEMP 'tec-google-web')"
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          $manifest=Get-Content "$target/assets/MANIFEST.json" -Raw | ConvertFrom-Json
+          foreach ($f in $manifest.files.PSObject.Properties) {
+            if ((Get-FileHash (Join-Path "$target/assets" $f.Name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $f.Value) { throw "Asset mismatch: $($f.Name)" }
+          }
+      - name: Exercise both windows, the browser request and the answer on 127.0.0.1
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:RUNNER_TEMP 'tec-google-app/TimeEstimateChecker.exe'
+          $err=Join-Path $env:RUNNER_TEMP 'smoke-stderr.txt'
+          $p=Start-Process -FilePath $exe -ArgumentList '--smoke-dual-desktop' -RedirectStandardError $err -PassThru
+          if (!$p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'Smoke timed out' }
+          if ($p.ExitCode -ne 0) { if (Test-Path $err) { Get-Content -Encoding utf8 $err }; throw "Smoke exit $($p.ExitCode)" }

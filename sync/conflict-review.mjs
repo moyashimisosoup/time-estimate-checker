@@ -1,5 +1,6 @@
 // Account-local conflict review. Never replaces a live record or deletes a version.
 import {canonical,hash,stage,makeOperation} from "./protocol.mjs";
+import {descendant} from "./revision-review.mjs";
 const ok=(x,m)=>{if(!x)throw Error(m);},copy=x=>JSON.parse(JSON.stringify(x)),same=(a,b)=>canonical(a)===canonical(b);
 const bytes=x=>new TextEncoder().encode(canonical(x)).length;
 const editable=new Set(["title","endAt","wall","active","paused","analysisExcluded","events","corrections"]);
@@ -39,7 +40,9 @@ export async function prepareConflictReview({source,saved,key,adapter}){
   ok(!seen.has(id),"duplicate review");seen.add(id);
   const changed=!!c&&(!live||!same(live,c.local.record));
   // Missing/changed live records cannot be uploaded from stale rejected payloads.
-  const canLocal=!!live&&!!remote&&!changed&&compatible(live,remote.record)&&bytes(live)<=850000&&!same(live,remote.record);
+  // One corrected further since the refusal still contains that refused version; the live copy is what gets staged.
+  const grown=changed&&!!live&&same(live.trial,c.local.record.trial)&&descendant(c.local.record.record,live.record);
+  const canLocal=!!live&&!!remote&&(!changed||grown)&&compatible(live,remote.record)&&bytes(live)<=850000&&!same(live,remote.record);
   // If the source has an unlinked prediction or an active record, do not pretend the live
   // version matches the rejected operation. Server choice still preserves the full rejected copy.
   candidates.push({recordId:id,local,live,remote,rejected:c,localHash,remoteHash,canLocal,canServer:!!remote,changed});
