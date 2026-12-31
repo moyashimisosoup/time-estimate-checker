@@ -399,6 +399,8 @@ internal sealed class TimerWindow : RoundedWindow
                     case "records:reload": _ = ReloadViewAsync(core);break;
                     case "records:changed": if(!smoke&&!closeCheck&&!updateBusy)_ = AutoArchiveAsync();break;
                     case "update:request": if(!smoke)_ = ShowInlineUpdateAsync();break;
+                    case "login:listen": if(role=="analysis"&&cloud.Login!=null)_ = SignInAsync(core);break;
+                    case string open when open.StartsWith("login:open:",StringComparison.Ordinal): if(role=="analysis"&&cloud.Login!=null)OpenSignIn(core,cloud.Login,open["login:open:".Length..]);break;
                 }
             }
             catch(ArgumentException){}
@@ -416,6 +418,37 @@ internal sealed class TimerWindow : RoundedWindow
                 });
                 """);
         return core;
+    }
+
+    // Google sign-in happens in the user's normal browser. Its answer comes back to this
+    // computer only and goes to the page, which holds the secret that makes it usable.
+    private LoopbackLogin? signIn;
+    private Action<string> openBrowser=url=>{using var p=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});};
+    private async Task SignInAsync(CoreWebView2 core)
+    {
+        signIn?.Dispose();
+        LoopbackLogin? mine=null;
+        try
+        {
+            signIn=mine=new LoopbackLogin();
+            core.PostWebMessageAsString("login:port:"+mine.Port);
+            string? answer=await mine.WaitAsync(TimeSpan.FromMinutes(10));
+            if(answer==null||signIn!=mine||analysis is not {IsDisposed:false})return;
+            core.PostWebMessageAsString("login:back:"+answer);
+            if(analysis.WindowState==FormWindowState.Minimized)analysis.WindowState=FormWindowState.Normal;
+            analysis.Activate();
+        }
+        // The analysis window may be closed while the browser is open.
+        catch(Exception e) when(e is System.Net.Sockets.SocketException or InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        {try{core.PostWebMessageAsString("login:failed");}catch{}}
+        finally{mine?.Dispose();if(signIn==mine)signIn=null;}
+    }
+    private void OpenSignIn(CoreWebView2 core,string login,string url)
+    {
+        if(signIn==null||!signIn.Expect(login,url))return;
+        try{openBrowser(url);}
+        catch(Exception e) when(e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        {signIn.Dispose();core.PostWebMessageAsString("login:failed");}
     }
 
     // Explicit exports are local files only. No path is accepted from page
@@ -528,7 +561,7 @@ internal sealed class TimerWindow : RoundedWindow
                 !smoke&&IsManagedEvaluationPayload()? ()=>_ = ShowInlineUpdateAsync() : null);
             analysis=window;closingAnalysis=false;
             window.FormClosing+=CheckAnalysisCloseAsync;
-            window.FormClosed+=(_,_)=>{if(analysis==window)analysis=null;};
+            window.FormClosed+=(_,_)=>{if(analysis==window){analysis=null;signIn?.Dispose();}};
             window.Show();
             var core=await ConfigureViewAsync(window.View,environment!,"analysis");
             var navigation=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -642,6 +675,7 @@ internal sealed class TimerWindow : RoundedWindow
                 throw new InvalidOperationException("dual view assertion: "+js);
             }
             CloudPilotPolicy.VerifyFixtures();
+            await LoopbackLogin.SelfTestAsync();
             if(FormBorderStyle!=FormBorderStyle.None||Region==null||!HasUnifiedChrome||!ChromeFits)throw new InvalidOperationException("rounded timer shell");
             if (appIcon == null || windowIcon == null || Icon != windowIcon || trayIcon?.Visible != true || trayIcon.Icon != appIcon)
                 throw new InvalidOperationException("custom tray icon not initialized");
@@ -754,7 +788,32 @@ internal sealed class TimerWindow : RoundedWindow
             if(analysis==null||analysis.FormBorderStyle!=FormBorderStyle.None||analysis.Region==null||!analysis.HasUnifiedChrome)throw new InvalidOperationException("rounded analysis shell");
             var second=analysis.View.CoreWebView2;
             await WaitTrue(second,"desktopRole==='analysis' && state.active?.title==='synthetic dual timer'");
-            if(File.Exists(Path.Combine(AppContext.BaseDirectory,"assets","pilot-runtime.json"))){
+            if(File.Exists(Path.Combine(AppContext.BaseDirectory,"assets","google-start.mjs")))
+            {
+                // Same Web files as the public page. Without settings: no button. With synthetic
+                // settings: the button, the browser and the answer on 127.0.0.1 are exercised;
+                // the login server does not exist, so the last step must fail politely.
+                await WaitTrue(second,"document.readyState==='complete' && typeof connectAutoSync==='function'");
+                if(CloudPilotPolicy.Read(Path.Combine(AppContext.BaseDirectory,"assets")).Login is not string login)
+                    await WaitTrue(second,"document.getElementById('syncToggle').hidden && document.getElementById('syncPanel').hidden");
+                else
+                {
+                    string? opened=null;openBrowser=url=>opened=url;
+                    await WaitTrue(second,"!document.getElementById('syncToggle').hidden");
+                    await WaitTrue(core,"document.getElementById('syncToggle').hidden");
+                    await second.ExecuteScriptAsync("document.getElementById('syncToggle').click();document.querySelector('#syncPanel button.primary').click()");
+                    for(int i=0;i<80&&opened==null;i++)await Task.Delay(100);
+                    if(opened==null||!opened.StartsWith(login+"/login?",StringComparison.Ordinal))throw new InvalidOperationException("sign-in address");
+                    var sent=System.Web.HttpUtility.ParseQueryString(new Uri(opened).Query);
+                    using var browser=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromSeconds(10)};
+                    string page=await browser.GetStringAsync(sent["return_to"]+"?code="+new string('c',43)+"&state="+sent["state"]);
+                    if(!page.Contains("アプリに戻ってください",StringComparison.Ordinal))throw new InvalidOperationException("sign-in answer page");
+                    await WaitTrue(second,"document.getElementById('syncPanel').textContent.includes('ログインできませんでした')");
+                    await WaitTrue(second,"!document.getElementById('syncPanel').hidden && Object.keys(localStorage).every(k=>!k.startsWith('google-login'))");
+                    await second.ExecuteScriptAsync("document.getElementById('syncToggle').click()");
+                }
+            }
+            else if(File.Exists(Path.Combine(AppContext.BaseDirectory,"assets","pilot-runtime.json"))){
                 await WaitTrue(second,"typeof window.supabase?.createClient==='function' && document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
                 await WaitTrue(core,"document.getElementById('liveAuthPanel').hidden && document.getElementById('liveSyncReview').hidden");
             }

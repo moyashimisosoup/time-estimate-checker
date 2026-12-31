@@ -20,9 +20,12 @@ function world(){
  const verify=async token=>{const s=IDS[token.split(".")[0]];return s?{subject:s,expiresAt:Math.floor(w.t/1000)+900}:null;};
  const handler=archiveFetch({core,verifyIdentity:verify,archiveStore:w.store});
  w.server=(who="A")=>w.store.pull(IDS[who],0,500);
- w.device=(records=[],{trials=[],active=null}={})=>{
-  const d={state:{schema_version:1,active,records:copy(records),predictionTrials:copy(trials)},who:null,net:true,draft:false,applied:0,timers:[],hook:null};
-  const memory=new Map(),boxes=new Map();
+ // window: another window of the same device, sharing its records, login and outbox.
+ w.device=(records=[],{trials=[],active=null,window=null}={})=>{
+  const own={state:{schema_version:1,active,records:copy(records),predictionTrials:copy(trials)},who:null},shared=window?.shared??own;
+  const d={shared,net:true,draft:false,applied:0,timers:[],hook:null};
+  for(const k of ["state","who"])Object.defineProperty(d,k,{get:()=>shared[k],set:v=>{shared[k]=v;}});
+  const memory=shared.memory??=new Map(),boxes=shared.boxes??=new Map();
   const login={loggedIn:()=>d.who!==null,current:t=>t===d.who+".x",token:async()=>{if(d.who===null)throw new LoginRequired();if(!d.net)throw TypeError("offline");return d.who+".x";},logout:async()=>{d.who=null;}};
   const app={readSource:()=>copy(d.state),canWrite:()=>!d.draft,
    previewImport:()=>({expected:JSON.stringify(d.state)}),
@@ -77,6 +80,18 @@ test("a record refused by the server and corrected further can still be chosen",
  await pc.sync.sync();assert.equal(pc.phase(),"conflict");
  pc.edit("a","from pc, again",3000000);await pc.sync.sync();const s=pc.sync.state();assert.equal(s.item.changed,true);assert.equal(s.item.canLocal,true);
  await pc.sync.choose("a","local");await phone.sync.sync();assert.deepEqual(phone.titles(),["from pc, again"]);assert.equal(pc.phase(),"ok");
+});
+test("the Windows timer window syncs quietly and the analysis window shows it",async()=>{
+ const w=world(),analysis=w.device([record("a")]),timer=w.device([],{window:analysis}),phone=w.device();
+ timer.sync.returned();await timer.sync.sync();assert.equal(timer.phase(),"off");
+ await analysis.join();timer.sync.loginChanged();await timer.sync.sync();assert.equal(timer.phase(),"ok");await phone.join();
+ w.t+=60000;timer.state.records.push(record("b"));timer.sync.recordsChanged();await timer.sync.sync();assert.equal(w.server().changes.length,2);
+ const n=w.pushes;analysis.sync.noticed();assert.deepEqual(analysis.sync.state(),{phase:"ok",count:2,at:w.t,busy:false});timer.sync.noticed();await timer.sync.sync();assert.equal(w.pushes,n);
+ // An open question appears in the window that can ask, and closes in both.
+ phone.edit("a","from phone");timer.edit("a","from pc");await phone.sync.sync();await timer.sync.sync();assert.equal(timer.phase(),"conflict");
+ analysis.sync.noticed();await analysis.sync.sync();assert.equal(analysis.phase(),"conflict");
+ await analysis.sync.choose("a","local");timer.sync.noticed();await timer.sync.sync();assert.equal(timer.phase(),"ok");assert.equal(analysis.phase(),"ok");
+ await analysis.sync.logout();timer.sync.loginChanged();await timer.sync.sync();assert.equal(timer.phase(),"off");
 });
 test("offline counts what is waiting, retries later, and recovers",async()=>{
  const w=world(),phone=w.device([record("a"),record("b")]);await phone.join();phone.net=false;

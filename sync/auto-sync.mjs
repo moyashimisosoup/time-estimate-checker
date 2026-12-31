@@ -7,8 +7,9 @@ import {accountController} from "./account.mjs";
 import {LoginRequired} from "./google-login.mjs";
 const KEY="time-estimate-checker.sync.v1";
 const same=(a,b)=>canonical(a)===canonical(b);
+export const SYNC_MEMORY=KEY;
 export function autoSync({login,issuer,audience,baseUrl,verifyIdentity,adapter,outbox,app,storage,fetcher=(...a)=>fetch(...a),online=()=>true,now=()=>Date.now(),lock=(n,f)=>navigator.locks.request(n,f),later=(f,ms)=>setTimeout(f,ms),cancel=t=>clearTimeout(t)}){
- let state={phase:"off",busy:false},running=null,again=false,writing=false,timer=null,delay=60000,offline=false,signed=null,asked=null,disposed=false;
+ let state={phase:"off",busy:false},running=null,again=false,writing=false,timer=null,delay=60000,heldDelay=15000,offline=false,signed=null,asked=null,disposed=false;
  const listeners=new Set();
  const set=next=>{state={...next,busy:next.busy??false};if(!disposed)for(const f of listeners)f(state);};
  // Which account this device agreed to sync with, and when it last did. No credential and nothing personal.
@@ -95,8 +96,8 @@ export function autoSync({login,issuer,audience,baseUrl,verifyIdentity,adapter,o
   const v=await session.view(),mine=localUnits(app.readSource()),base={...v.base};
   for(const e of v.acknowledged){const a=mine.get(e.recordId);if(a&&same(a,e.record))base[e.recordId]=e.hash;}
   if(!same(base,v.base))await session.remember(base);
-  check();const at=now();storage.setItem(KEY,JSON.stringify({key:session.key,at}));
-  if(held)schedule(15000);
+  check();const at=now();storage.setItem(KEY,JSON.stringify({key:session.key,at,count:v.acknowledged.length,left:result.ask.length+result.more}));
+  if(held){schedule(heldDelay);heldDelay=Math.min(heldDelay*2,900000);}else heldDelay=15000;
   if(result.ask.length)set({phase:"conflict",item:result.ask[0],left:result.ask.length+result.more});
   else set({phase:"ok",count:v.acknowledged.length,at});
  }
@@ -148,6 +149,13 @@ export function autoSync({login,issuer,audience,baseUrl,verifyIdentity,adapter,o
   // A record was finished or corrected here. Writes made by the sync itself do not count.
   recordsChanged(){if(!writing&&memory())void trigger();},
   returned(){const m=memory();if(m&&(state.phase!=="ok"||now()-m.at>300000))void trigger();},
+  // Another window of this device finished a sync: show its result, and look again only when
+  // the two disagree about an open question.
+  noticed(){
+   const m=memory();if(!m?.at||running||!login.loggedIn())return;
+   if((m.left>0)!==(state.phase==="conflict"))void trigger();
+   else if(state.phase!=="conflict"&&!(state.phase==="ok"&&state.at>=m.at)){cancel(timer);timer=null;set({phase:"ok",count:m.count,at:m.at});}
+  },
   loginChanged(){if(login.loggedIn()!==!["off","login"].includes(state.phase)||state.phase==="login"&&!memory())void trigger();},
   async begin(){if(state.phase!=="confirm"||!asked)return;storage.setItem(KEY,JSON.stringify({key:asked,at:0}));asked=null;await trigger();},
   choose:(recordId,choice)=>trigger(async({session})=>{
