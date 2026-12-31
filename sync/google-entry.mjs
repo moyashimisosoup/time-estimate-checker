@@ -48,10 +48,10 @@ export async function connectGoogleSync(config,{win,fetcher,go,database,desktop=
  if(!desktop)try{returned=await login.finish(win.location.href);}catch{returned={ok:false,reason:"failed"};}
  // The one-time code leaves the address bar and the history at once.
  if(returned)win.history.replaceState(null,"",win.location.pathname);
- return win.connectAutoSync(({button,panel,app,open,shorten})=>{
+ return win.connectAutoSync(({button,panel,app,open,shorten,connected})=>{
   const sync=autoSync({login,issuer:config.login,audience:APP,baseUrl:config.sync,verifyIdentity,adapter,outbox,app,storage:store,fetcher,online:()=>win.navigator.onLine,lock:(n,f)=>win.navigator.locks.request(n,f)});
   // The timer window of the Windows app syncs too, because work is finished there. It shows nothing.
-  const quiet=desktop?.role==="timer";let view=null,bridge=null;
+  const quiet=desktop?.role==="timer";let view=null,bridge=null;connected(true);
   if(!quiet){
    shorten(true);
    if(desktop)bridge=desktopLogin(desktop.bridge,login,r=>{if(r.ok){view.show();void sync.sync();}else view.failed(r.reason);});
@@ -61,6 +61,6 @@ export async function connectGoogleSync(config,{win,fetcher,go,database,desktop=
   for(const [t,n,f] of on)t.addEventListener(n,f);
   if(returned){open();returned.ok?view.show():view.failed(returned.reason);}
   quiet?sync.returned():void sync.sync();
-  return {sync,view,dispose(){for(const [t,n,f] of on)t.removeEventListener(n,f);sync.dispose();bridge?.dispose();view?.dispose();if(!quiet)shorten(false);outbox.close();}};
+  return {sync,view,dispose(){for(const [t,n,f] of on)t.removeEventListener(n,f);sync.dispose();bridge?.dispose();view?.dispose();if(!quiet)shorten(false);connected(false);outbox.close();}};
  });
 }

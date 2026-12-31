@@ -38,6 +38,8 @@
 - 入れ替え前のメール方式の試験版は、もう同期できない。止めるときは `TEC_SYNC_ACTIVATION` を消し、503になることを確かめる。
 - 2027-01-01、持ち主が本物のGoogleでログインし、0件の受信、ログインの更新、ログアウトまで成功した（PC上の確認用プログラム。アプリの画面は通していない）。登録は1件。
 - 公開ページとWindows版には、まだ同期の設定を入れていない。
+- 2027-01-01、確認コードの要らない試験用ページを別に作った。公開ページとは保存場所が分かれる。検索には載せない指定を付けた。試験の間は `TEC_SYNC_ALLOWED_ORIGINS`（最大2件）の公開ページの分を試験用ページに入れ替えてある。公開の前に戻す。
+- 同期をつないだ画面では、画面下の「同期なし」と「自動同期は未接続です」を出さない。
 
 ## 配備のときの決め事
 - サーバーの環境変数：`TEC_SYNC_ACTIVATION=google-login-v1`、`TEC_SYNC_LOGIN_ORIGIN`、`TEC_SYNC_ALLOWED_ORIGINS`、`TEC_SYNC_EXPECTED_PROJECT_URL`、`TEC_RUNTIME_DB_PASSWORD`、`TEC_RUNTIME_DB_CA`。Supabase 側の証明の確認は切る（このサーバーが自分で確かめる）。

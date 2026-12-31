@@ -13,9 +13,10 @@ try{
  const phase=p=>until(()=>link.sync.state().phase===p&&!link.sync.state().busy,p+" / "+JSON.stringify(link.sync.state())),live=()=>JSON.parse(localStorage.getItem(key));
  await load();const core=w.makeCore();server=await fakeGoogleSync(core);
  check($("syncToggle").hidden&&panel().hidden&&await startGoogleSync(null,{win:w})===null,"without settings nothing appears");
+ check(!$("syncOffLabel").hidden&&$("syncConnectionNote").textContent.includes("未接続"),"says no sync while there is none");
  $("title").value="finished here";$("form").requestSubmit();await w.writerIdle();$("finish").click();await w.writerIdle();$("again").click();
  const first=$("setup").innerHTML;await connect();check($("setup").innerHTML===first,"the first screen is unchanged");
- $("historyToggle").click();check(!$("syncToggle").hidden&&panel().hidden&&server.calls.length===0,"quiet until used");
+ $("historyToggle").click();check(!$("syncToggle").hidden&&panel().hidden&&server.calls.length===0,"quiet until used");check($("syncOffLabel").hidden&&!$("syncConnectionNote").textContent.includes("未接続"),"no longer says no sync");
  $("syncToggle").click();check(says("スマホとパソコンで同じ記録を")&&$("syncToggle").getAttribute("aria-expanded")==="true","introduction");
  press("Googleでログイン");await until(()=>address,"leaves for Google");
  // Cancelled at Google: no error, still usable.
@@ -56,7 +57,7 @@ try{
  panel().querySelector("details").open=true;press("この端末をログアウト");await phase("off");
  check(localStorage.getItem(key)===kept&&!Object.keys(localStorage).some(k=>k.startsWith("google-login")||k.includes("sync.v1")),"records stay, login gone");
  const calls=server.calls.length;w.dispatchEvent(new w.Event("tec:records"));await link.sync.sync();check(server.calls.length===calls,"no request after logout");
- link.dispose();check($("syncToggle").hidden&&panel().hidden,"removed");localStorage.clear();sessionStorage.clear();
+ link.dispose();check($("syncToggle").hidden&&panel().hidden&&!$("syncOffLabel").hidden,"removed");localStorage.clear();sessionStorage.clear();
  await fetch("/__result",{method:"POST",body:"PASS"});
 }catch(e){await fetch("/__result",{method:"POST",body:"FAIL: "+e.message+" "+(e.stack??"").slice(0,600)});}
 </script></html>
